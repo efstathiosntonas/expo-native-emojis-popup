@@ -163,6 +163,15 @@ class ReactionPopupLayout(
       target.view.translationY = dp(8f).toFloat()
       target.view.scaleX = 0.88f
       target.view.scaleY = 0.88f
+
+      if (index >= MAX_ANIMATED_TARGETS) {
+        target.view.alpha = 1f
+        target.view.translationY = 0f
+        target.view.scaleX = 1f
+        target.view.scaleY = 1f
+        return@forEachIndexed
+      }
+
       val delay = index * params.animation.itemStaggerMs
       val duration = 160L
 
@@ -172,7 +181,7 @@ class ReactionPopupLayout(
         .translationY(0f)
         .scaleX(popScale)
         .scaleY(popScale)
-        .setStartDelay(delay)
+        .setStartDelay(delay.coerceAtMost(MAX_ITEM_STAGGER_DELAY_MS))
         .setDuration((duration * 0.68).toLong())
         .withEndAction {
           // Phase 2: settle back to 1.0
@@ -203,6 +212,19 @@ class ReactionPopupLayout(
       .start()
   }
 
+  fun cancelAnimations() {
+    animate().cancel()
+    hoverLabelView.animate().cancel()
+    targets.forEach { target -> target.view.animate().cancel() }
+    runningAnimations.values.toList().forEach { it.cancel() }
+    runningAnimations.clear()
+  }
+
+  override fun onDetachedFromWindow() {
+    cancelAnimations()
+    super.onDetachedFromWindow()
+  }
+
   fun preferredWidth(): Int {
     val itemCount = params.items.size + if (params.plusEnabled) 1 else 0
     val fullWidth = dp(params.style.paddingHorizontal) * 2 +
@@ -215,6 +237,14 @@ class ReactionPopupLayout(
 
   fun preferredHeight(): Int =
     dp(params.style.paddingVertical) * 2 + dp(params.style.itemSize)
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (!isEnabled) {
+      return false
+    }
+
+    return super.dispatchTouchEvent(event)
+  }
 
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -486,6 +516,11 @@ class ReactionPopupLayout(
 
   private fun setupAccessibility() {
     children.forEach { it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+  }
+
+  companion object {
+    private const val MAX_ANIMATED_TARGETS = 16
+    private const val MAX_ITEM_STAGGER_DELAY_MS = 180L
   }
 
   private fun dp(value: Float): Int =

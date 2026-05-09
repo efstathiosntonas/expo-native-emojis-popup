@@ -3,6 +3,7 @@ package expo.modules.nativeemojispopup
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
+import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 
@@ -12,6 +13,7 @@ class ReactionPopupOverlayView(
   val contentView: ReactionPopupLayout,
 ) : FrameLayout(context) {
   var onBackdropTap: (() -> Unit)? = null
+  var onSystemDismiss: (() -> Unit)? = null
   private var animationGeneration = 0
 
   private val backdropView =
@@ -39,6 +41,8 @@ class ReactionPopupOverlayView(
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
     clipChildren = false
     clipToPadding = false
+    isFocusable = true
+    isFocusableInTouchMode = true
     addView(backdropView)
     addView(contentView)
   }
@@ -59,6 +63,7 @@ class ReactionPopupOverlayView(
   fun animateIn() {
     val generation = ++animationGeneration
     setBackdropDismissEnabled(false)
+    contentView.isEnabled = false
     alpha = 0f
     animateOverlayAlpha(
       targetAlpha = 1f,
@@ -66,6 +71,7 @@ class ReactionPopupOverlayView(
       generation = generation,
     ) {
       if (generation == animationGeneration) {
+        contentView.isEnabled = true
         if (params.dismissOnBackdropPress) {
           setBackdropDismissEnabled(true)
         }
@@ -85,6 +91,37 @@ class ReactionPopupOverlayView(
       onEnd = onEnd,
     )
     contentView.animateOut {}
+  }
+
+  fun dispose() {
+    animationGeneration++
+    setBackdropDismissEnabled(false)
+    animate().cancel()
+    contentView.cancelAnimations()
+    contentView.isEnabled = false
+    onBackdropTap = null
+    onSystemDismiss = null
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    post { requestFocus() }
+  }
+
+  override fun onDetachedFromWindow() {
+    dispose()
+    super.onDetachedFromWindow()
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+      if (event.action == KeyEvent.ACTION_UP) {
+        onSystemDismiss?.invoke()
+      }
+      return true
+    }
+
+    return super.dispatchKeyEvent(event)
   }
 
   private fun setBackdropDismissEnabled(enabled: Boolean) {

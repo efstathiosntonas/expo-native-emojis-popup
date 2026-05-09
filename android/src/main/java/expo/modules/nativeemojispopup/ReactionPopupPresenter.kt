@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 object ReactionPopupPresenter {
   private var activeOverlayView: ReactionPopupOverlayView? = null
   private var activeContinuation: CancellableContinuation<Map<String, Any?>>? = null
+  private val pendingDismisses = mutableMapOf<ReactionPopupOverlayView, () -> Unit>()
 
   suspend fun show(
     activity: Activity?,
@@ -52,37 +53,75 @@ object ReactionPopupPresenter {
         )
       }
 
-      val contentView = ReactionPopupLayout(contentRoot.context, params)
-      val overlayView = ReactionPopupOverlayView(contentRoot.context, params, contentView)
-      val trayPosition = computeTrayPosition(contentRoot, contentView, anchorRect, params)
-      overlayView.setTrayPosition(trayPosition.first, trayPosition.second)
-
-      contentView.onSelect = { id ->
-        triggerHapticIfNeeded(contentView, params, kind = HapticKind.SELECT)
-        dismissCurrent(animated = true, result = mapOf("type" to "select", "id" to id))
-      }
-      contentView.onPlus = {
-        triggerHapticIfNeeded(contentView, params, kind = HapticKind.PLUS)
-        dismissCurrent(animated = true, result = mapOf("type" to "plus"))
-      }
-      overlayView.onBackdropTap = {
-        if (params.dismissOnBackdropPress) {
-          dismissCurrent(animated = true, result = mapOf("type" to "dismiss"))
-        }
-      }
-
-      contentRoot.addView(overlayView)
-      activeOverlayView = overlayView
-      triggerHapticIfNeeded(contentView, params, kind = HapticKind.OPEN)
-      overlayView.animateIn()
-
       suspendCancellableCoroutine { continuation ->
+        val contentView = ReactionPopupLayout(contentRoot.context, params)
+        val overlayView = ReactionPopupOverlayView(contentRoot.context, params, contentView)
+        val trayPosition = computeTrayPosition(contentRoot, contentView, anchorRect, params)
+        overlayView.setTrayPosition(trayPosition.first, trayPosition.second)
+
+        contentView.onSelect = { id ->
+          triggerHapticIfNeeded(contentView, params, kind = HapticKind.SELECT)
+          dismissCurrent(animated = true, result = mapOf("type" to "select", "id" to id))
+        }
+        contentView.onPlus = {
+          triggerHapticIfNeeded(contentView, params, kind = HapticKind.PLUS)
+          dismissCurrent(animated = true, result = mapOf("type" to "plus"))
+        }
+        overlayView.onBackdropTap = {
+          if (params.dismissOnBackdropPress) {
+            dismissCurrent(animated = true, result = mapOf("type" to "dismiss"))
+          }
+        }
+        overlayView.onSystemDismiss = {
+          if (activeOverlayView === overlayView) {
+            dismissCurrent(animated = true, result = mapOf("type" to "dismiss"))
+          }
+        }
+
+        removeOrphanedOverlays(contentRoot)
         activeContinuation = continuation
+        activeOverlayView = overlayView
+
         continuation.invokeOnCancellation {
-          activeContinuation = null
-          activeOverlayView?.let { overlay ->
+          overlayView.post {
+            if (activeContinuation === continuation) {
+              activeContinuation = null
+            }
+            if (activeOverlayView === overlayView) {
+              activeOverlayView = null
+            }
+            overlayView.dispose()
+            overlayView.removeFromParent()
+          }
+        }
+
+        try {
+          contentRoot.addView(overlayView)
+          if (!continuation.isActive || activeOverlayView !== overlayView) {
+            overlayView.dispose()
+            overlayView.removeFromParent()
+            return@suspendCancellableCoroutine
+          }
+
+          triggerHapticIfNeeded(contentView, params, kind = HapticKind.OPEN)
+          if (!continuation.isActive || activeOverlayView !== overlayView) {
+            overlayView.dispose()
+            overlayView.removeFromParent()
+            return@suspendCancellableCoroutine
+          }
+
+          overlayView.animateIn()
+        } catch (error: Throwable) {
+          if (activeContinuation === continuation) {
+            activeContinuation = null
+          }
+          if (activeOverlayView === overlayView) {
             activeOverlayView = null
-            overlay.post { overlay.removeFromParent() }
+          }
+          overlayView.dispose()
+          overlayView.removeFromParent()
+          if (continuation.isActive) {
+            continuation.resumeWith(Result.failure(error))
           }
         }
       }
@@ -101,6 +140,8 @@ object ReactionPopupPresenter {
     val isVisible = anchorView.getGlobalVisibleRect(anchorRect)
     if (!isVisible || anchorRect.width() <= 0 || anchorRect.height() <= 0) return
 
+    removeOrphanedOverlays(contentRoot)
+
     val contentView = ReactionPopupLayout(contentRoot.context, params)
     val overlayView = ReactionPopupOverlayView(contentRoot.context, params, contentView)
     val trayPosition = computeTrayPosition(contentRoot, contentView, anchorRect, params)
@@ -109,6 +150,11 @@ object ReactionPopupPresenter {
     contentView.onSelect = { }
     contentView.onPlus = { }
     overlayView.onBackdropTap = { }
+    overlayView.onSystemDismiss = {
+      if (activeOverlayView === overlayView) {
+        dismissCurrent(animated = true, result = mapOf("type" to "dismiss"))
+      }
+    }
 
     contentRoot.addView(overlayView)
     activeOverlayView = overlayView
@@ -175,6 +221,12 @@ object ReactionPopupPresenter {
         onDismiss()
       }
     }
+    overlayView.onSystemDismiss = {
+      if (activeOverlayView != null) {
+        dismissCurrent(animated = true, result = mapOf("type" to "dismiss"))
+        onDismiss()
+      }
+    }
   }
 
   fun cancelDrag() {
@@ -202,7 +254,15 @@ object ReactionPopupPresenter {
       return
     }
 
-    val finish: () -> Unit = {
+    var didFinish = false
+    val finish: () -> Unit = finish@{
+      if (didFinish) {
+        return@finish
+      }
+
+      didFinish = true
+      pendingDismisses.remove(overlayView)
+      overlayView.dispose()
       overlayView.removeFromParent()
       if (continuation != null && continuation.isActive) {
         continuation.resumeWith(Result.success(result))
@@ -210,9 +270,23 @@ object ReactionPopupPresenter {
     }
 
     if (animated) {
+      pendingDismisses[overlayView] = finish
       overlayView.animateOut(onEnd = finish)
     } else {
       finish()
+    }
+  }
+
+  private fun removeOrphanedOverlays(contentRoot: ViewGroup) {
+    for (index in contentRoot.childCount - 1 downTo 0) {
+      val child = contentRoot.getChildAt(index)
+      if (child is ReactionPopupOverlayView && child !== activeOverlayView) {
+        pendingDismisses[child]?.invoke()
+          ?: run {
+            child.dispose()
+            contentRoot.removeViewAt(index)
+          }
+      }
     }
   }
 
