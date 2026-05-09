@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.2](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.1...v1.1.2) (2026-05-09)
+
+### Bug Fixes
+
+* **android:** harden reaction popup dismissal ([#8](https://github.com/efstathiosntonas/expo-native-emojis-popup/issues/8)) ([d2a6f44](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/d2a6f44b481ac08efc9ad8e2fe9143952537f721))
+
 ## [1.1.1](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.0...v1.1.1) (2026-05-02)
 
 ### Bug Fixes
