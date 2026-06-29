@@ -8,6 +8,8 @@ final class ReactionPopupContentView: UIView {
   }
 
   private let params: ReactionPopupShowParams
+  private let scrollClipView = UIView()
+  private let scrollMask = CAShapeLayer()
   private let scrollView = UIScrollView()
   var actionHandler: (Action) -> Void
   private var orderedButtons: [ReactionPopupActionButton] = []
@@ -17,6 +19,11 @@ final class ReactionPopupContentView: UIView {
   private var buttonNameMap: [ReactionPopupActionButton: String] = [:]
   private var buttonHitRects: [CGRect] = []
   private let hoverLabel = ReactionPopupHoverLabel()
+
+  private let autoScrollMaxSpeed: CGFloat = 16
+  private var autoScrollLink: CADisplayLink?
+  private var autoScrollVelocity: CGFloat = 0
+  private var lastHoverWindowPoint: CGPoint?
 
   init(
     params: ReactionPopupShowParams,
@@ -51,7 +58,11 @@ final class ReactionPopupContentView: UIView {
     scrollView.bounces = false
     scrollView.clipsToBounds = false
     scrollView.backgroundColor = .clear
-    addSubview(scrollView)
+
+    scrollClipView.clipsToBounds = false
+    scrollClipView.layer.mask = scrollMask
+    scrollClipView.addSubview(scrollView)
+    addSubview(scrollClipView)
 
     hoverLabel.alpha = 0
     addSubview(hoverLabel)
@@ -71,7 +82,27 @@ final class ReactionPopupContentView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
 
+    scrollClipView.frame = bounds
     scrollView.frame = bounds
+
+    // Clip sides/bottom to the popup; keep the top open far enough for the lift.
+    let hoverOverhang = params.style.hoverTranslationY
+      + (params.style.emojiFontSize * params.style.hoverScale) / 2
+    let maskRect = CGRect(
+      x: 0,
+      y: -hoverOverhang,
+      width: bounds.width,
+      height: bounds.height + hoverOverhang
+    )
+    scrollMask.path = UIBezierPath(
+      roundedRect: maskRect,
+      byRoundingCorners: [.bottomLeft, .bottomRight],
+      cornerRadii: CGSize(
+        width: params.style.borderRadius,
+        height: params.style.borderRadius
+      )
+    ).cgPath
+
     let totalWidth = fullContentWidth
     let contentWidth = max(totalWidth, bounds.width)
     scrollView.contentSize = CGSize(width: contentWidth, height: bounds.height)
@@ -172,9 +203,13 @@ final class ReactionPopupContentView: UIView {
 
   func updateHover(at windowPoint: CGPoint) -> String? {
     guard let window = self.window else {
+      stopAutoScroll()
       setHoveredButton(nil)
       return nil
     }
+
+    lastHoverWindowPoint = windowPoint
+    updateAutoScroll(for: windowPoint)
 
     let localPoint = scrollView.convert(windowPoint, from: window)
 
@@ -200,7 +235,86 @@ final class ReactionPopupContentView: UIView {
   }
 
   func clearHover() {
+    stopAutoScroll()
+    lastHoverWindowPoint = nil
     setHoveredButton(nil)
+  }
+
+  private func updateAutoScroll(for windowPoint: CGPoint) {
+    guard let window = self.window else {
+      stopAutoScroll()
+      return
+    }
+
+    let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
+    guard maxOffsetX > 0 else {
+      stopAutoScroll()
+      return
+    }
+
+    let viewportWidth = bounds.width
+    let edgeZone = min(params.style.itemSize, viewportWidth / 3)
+    guard edgeZone > 0 else {
+      stopAutoScroll()
+      return
+    }
+
+    let pointX = convert(windowPoint, from: window).x
+    let offsetX = scrollView.contentOffset.x
+    var velocity: CGFloat = 0
+
+    if pointX < edgeZone, offsetX > 0 {
+      let penetration = min(1, (edgeZone - pointX) / edgeZone)
+      velocity = -autoScrollMaxSpeed * penetration
+    } else if pointX > viewportWidth - edgeZone, offsetX < maxOffsetX {
+      let penetration = min(1, (pointX - (viewportWidth - edgeZone)) / edgeZone)
+      velocity = autoScrollMaxSpeed * penetration
+    }
+
+    autoScrollVelocity = velocity
+    if velocity == 0 {
+      stopAutoScroll()
+    } else {
+      startAutoScroll()
+    }
+  }
+
+  private func startAutoScroll() {
+    guard autoScrollLink == nil else {
+      return
+    }
+    let link = CADisplayLink(target: self, selector: #selector(stepAutoScroll(_:)))
+    link.add(to: .main, forMode: .common)
+    autoScrollLink = link
+  }
+
+  private func stopAutoScroll() {
+    autoScrollLink?.invalidate()
+    autoScrollLink = nil
+    autoScrollVelocity = 0
+  }
+
+  @objc private func stepAutoScroll(_ link: CADisplayLink) {
+    guard autoScrollVelocity != 0 else {
+      stopAutoScroll()
+      return
+    }
+
+    let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
+    let frameScale = link.duration > 0 ? CGFloat(link.duration) * 60 : 1
+    let proposedX = scrollView.contentOffset.x + autoScrollVelocity * frameScale
+    let clampedX = min(max(0, proposedX), maxOffsetX)
+
+    guard clampedX != scrollView.contentOffset.x else {
+      stopAutoScroll()
+      return
+    }
+
+    scrollView.contentOffset.x = clampedX
+
+    if let point = lastHoverWindowPoint {
+      _ = updateHover(at: point)
+    }
   }
 
   private lazy var hoverHaptic: UISelectionFeedbackGenerator = {

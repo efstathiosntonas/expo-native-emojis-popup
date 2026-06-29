@@ -3,9 +3,12 @@ package expo.modules.nativeemojispopup
 import android.annotation.SuppressLint
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -39,6 +42,34 @@ class ReactionPopupLayout(
   private val runningAnimations = mutableMapOf<Pair<View, DynamicAnimation.ViewProperty>, SpringAnimation>()
   private var originalScreenLocations: List<IntArray>? = null
   private lateinit var hoverLabelView: TextView
+  private lateinit var scrollView: HorizontalScrollView
+
+  private var lastDragRawX = 0f
+  private var lastDragRawY = 0f
+  private var autoScrollVelocity = 0
+  private var autoScrollActive = false
+  private val autoScrollHandler = Handler(Looper.getMainLooper())
+  private val autoScrollRunnable = object : Runnable {
+    override fun run() {
+      val maxScroll = autoScrollMaxScroll()
+      if (autoScrollVelocity == 0 || maxScroll <= 0) {
+        autoScrollActive = false
+        return
+      }
+      val newX = (scrollView.scrollX + autoScrollVelocity).coerceIn(0, maxScroll)
+      if (newX == scrollView.scrollX) {
+        autoScrollActive = false
+        return
+      }
+      scrollView.scrollX = newX
+      updateHover(lastDragRawX, lastDragRawY)
+      if (autoScrollVelocity != 0) {
+        autoScrollHandler.postDelayed(this, AUTO_SCROLL_FRAME_MS)
+      } else {
+        autoScrollActive = false
+      }
+    }
+  }
   val hoveredItemId: String?
     get() = hoveredTarget?.let { target ->
       targets.indexOfFirst { it === target }.let { index ->
@@ -71,8 +102,9 @@ class ReactionPopupLayout(
       dp(params.style.paddingVertical),
     )
 
-    val scrollView = HorizontalScrollView(context).apply {
+    scrollView = LiftClippingScrollView(context, hoverLiftOverhang()).apply {
       isHorizontalScrollBarEnabled = false
+      overScrollMode = View.OVER_SCROLL_NEVER
       clipChildren = false
       clipToPadding = false
       layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -212,6 +244,7 @@ class ReactionPopupLayout(
   }
 
   fun cancelAnimations() {
+    stopAutoScroll()
     animate().cancel()
     hoverLabelView.animate().cancel()
     targets.forEach { target -> target.view.animate().cancel() }
@@ -318,11 +351,71 @@ class ReactionPopupLayout(
   }
 
   fun updateHover(rawX: Float, rawY: Float): String? {
+    lastDragRawX = rawX
+    lastDragRawY = rawY
+    updateAutoScroll(rawX)
+
     val target = targetAt(rawX, rawY)
     if (target != null || !isWithinTrayBounds(rawX, rawY)) {
       setHoveredTarget(target)
     }
     return hoveredItemId
+  }
+
+  private fun hoverLiftOverhang(): Int =
+    dp(params.style.hoverTranslationY + params.style.emojiFontSize * params.style.hoverScale / 2f)
+
+  private fun autoScrollMaxScroll(): Int =
+    ((scrollView.getChildAt(0)?.width ?: 0) - scrollView.width).coerceAtLeast(0)
+
+  private fun updateAutoScroll(rawX: Float) {
+    val maxScroll = autoScrollMaxScroll()
+    if (maxScroll <= 0) {
+      stopAutoScroll()
+      return
+    }
+
+    val width = scrollView.width
+    val edgeZone = dp(params.style.itemSize).coerceAtMost(width / 3)
+    if (edgeZone <= 0) {
+      stopAutoScroll()
+      return
+    }
+
+    val location = IntArray(2)
+    scrollView.getLocationOnScreen(location)
+    val pointX = rawX - location[0]
+    val maxSpeed = dp(AUTO_SCROLL_MAX_SPEED_DP).toFloat()
+    var velocity = 0
+
+    if (pointX < edgeZone && scrollView.scrollX > 0) {
+      val penetration = ((edgeZone - pointX) / edgeZone).coerceIn(0f, 1f)
+      velocity = -(maxSpeed * penetration).toInt()
+    } else if (pointX > width - edgeZone && scrollView.scrollX < maxScroll) {
+      val penetration = ((pointX - (width - edgeZone)) / edgeZone).coerceIn(0f, 1f)
+      velocity = (maxSpeed * penetration).toInt()
+    }
+
+    autoScrollVelocity = velocity
+    if (velocity == 0) {
+      stopAutoScroll()
+    } else {
+      startAutoScroll()
+    }
+  }
+
+  private fun startAutoScroll() {
+    if (autoScrollActive) {
+      return
+    }
+    autoScrollActive = true
+    autoScrollHandler.post(autoScrollRunnable)
+  }
+
+  private fun stopAutoScroll() {
+    autoScrollVelocity = 0
+    autoScrollActive = false
+    autoScrollHandler.removeCallbacks(autoScrollRunnable)
   }
 
   private fun isWithinTrayBounds(rawX: Float, rawY: Float): Boolean {
@@ -336,6 +429,7 @@ class ReactionPopupLayout(
   }
 
   fun clearHover() {
+    stopAutoScroll()
     setHoveredTarget(null)
     originalScreenLocations = null
   }
@@ -498,8 +592,22 @@ class ReactionPopupLayout(
   companion object {
     private const val MAX_ANIMATED_TARGETS = 16
     private const val MAX_ITEM_STAGGER_DELAY_MS = 180L
+    private const val AUTO_SCROLL_FRAME_MS = 16L
+    private const val AUTO_SCROLL_MAX_SPEED_DP = 7f
   }
 
   private fun dp(value: Float): Int =
     (value * resources.displayMetrics.density).toInt()
+}
+
+private class LiftClippingScrollView(
+  context: Context,
+  private val verticalOverhang: Int,
+) : HorizontalScrollView(context) {
+  override fun dispatchDraw(canvas: Canvas) {
+    val save = canvas.save()
+    canvas.clipRect(scrollX, scrollY - verticalOverhang, scrollX + width, scrollY + height)
+    super.dispatchDraw(canvas)
+    canvas.restoreToCount(save)
+  }
 }

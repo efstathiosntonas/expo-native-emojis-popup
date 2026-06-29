@@ -281,7 +281,7 @@ function MessageBubble({ message }) {
 ## Gesture Modes
 
 - **`none`** (default) -- no built-in gesture; use the imperative `EmojisPopupModule.show()` API to present the popup programmatically
-- **`longPressDrag`** -- long press opens the popup, then drag finger over emojis to hover and preview; releasing over an emoji selects it; releasing outside the popup keeps it open and converts to tap mode (set `dismissOnDragOut: true` to dismiss instead); hover labels showing the emoji name appear above each item during drag
+- **`longPressDrag`** -- long press opens the popup, then drag finger over emojis to hover and preview; releasing over an emoji selects it; releasing outside the popup keeps it open and converts to tap mode (set `dismissOnDragOut: true` to dismiss instead); hover labels showing the emoji name appear above each item during drag; if emojis overflow the popup width, dragging to either edge auto-scrolls the row so every emoji stays reachable
 
 ## Dual Mode (Tap + Long-Press Drag)
 
@@ -438,7 +438,7 @@ if (result.type === 'plus') {
 - Safe area aware positioning -- popup avoids notches and system bars
 - Backdrop tap dismisses by default (configurable via `dismissOnBackdropPress`)
 - Drag release outside popup stays open and converts to tap mode by default (configurable via `dismissOnDragOut`)
-- Items overflow horizontally via native scroll view when they exceed screen width
+- Items overflow horizontally via native scroll view when they exceed the popup width (capped to screen minus `edgePadding`); content is clipped to the tray. Tap mode finger-scrolls the row; `longPressDrag` auto-scrolls when the finger reaches either edge so every emoji stays reachable
 - `onOpen` fires after the native call is dispatched (the native presentation begins on the next main thread frame)
 - `onClose` fires after the popup is fully dismissed, receiving a `NativeReactionPopupCloseResult` with a `cancelled` boolean
 - `onOpen` and `onClose` are JS-side callbacks stripped before passing params to native -- they are not native events

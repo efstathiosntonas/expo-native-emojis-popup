@@ -5,6 +5,7 @@ import { ColorfulDemo } from './components/ColorfulDemo';
 import { DarkMinimalDemo } from './components/DarkMinimalDemo';
 import { DualModeDemo } from './components/DualModeDemo';
 import { FacebookStyleDemo } from './components/FacebookStyleDemo';
+import { OverflowScrollDemo } from './components/OverflowScrollDemo';
 import { ThemeToggle } from './components/ThemeToggle';
 
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
 
         <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />
 
+        <OverflowScrollDemo dark={dark} />
         <DualModeDemo dark={dark} />
         <FacebookStyleDemo dark={dark} />
         <DarkMinimalDemo dark={dark} />

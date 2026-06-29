@@ -14,6 +14,7 @@ A fully native emoji reaction popup for React Native. Built entirely in Swift (i
 - **60+ FPS animations** -- spring-based hover effects, staggered emoji entrances, and smooth drag interactions
 - **Anchor-based positioning** -- popup appears relative to a trigger element with smart placement
 - **Long-press drag-to-select** -- open with long press, drag over emojis to hover, release to select
+- **Scrollable overflow** -- when emojis exceed the popup width the row scrolls horizontally, clipped to the tray; finger-scroll in tap mode, drag-to-edge auto-scroll during long-press drag
 - **Hover labels** -- emoji names appear above hovered items during drag gestures
 - **Haptic feedback** -- configurable per-event (open, select, plus button)
 - **Plus button** -- optional "more reactions" button that pairs with [expo-native-sheet-emojis](https://github.com/efstathiosntonas/expo-native-sheet-emojis) for a complete reaction system (see [Companion](#companion-expo-native-sheet-emojis))
@@ -319,7 +320,9 @@ A declarative React component that wraps a trigger element and manages popup pre
 The `gestureMode` prop on `EmojisPopup` controls how the popup is triggered:
 
 - **`none`** (default) -- No gesture handling. Use with the imperative API (`EmojisPopupModule.show()`) for full control over when the popup appears.
-- **`longPressDrag`** -- Long press opens the popup, then drag your finger over emojis to hover and preview. Releasing your finger over an emoji selects it. Releasing outside the popup keeps it open and converts to tap mode (set `dismissOnDragOut: true` to dismiss instead). Hover labels showing the emoji name appear above each item during drag.
+- **`longPressDrag`** -- Long press opens the popup, then drag your finger over emojis to hover and preview. Releasing your finger over an emoji selects it. Releasing outside the popup keeps it open and converts to tap mode (set `dismissOnDragOut: true` to dismiss instead). Hover labels showing the emoji name appear above each item during drag. If the emojis overflow the popup width, dragging to either edge auto-scrolls the row so every emoji stays reachable without lifting your finger.
+
+> **Scrolling & overflow:** With more emojis than fit the popup width, the row scrolls horizontally and is clipped to the tray bounds. In tap mode (`show()`) the user finger-scrolls the row; in `longPressDrag` mode the drag-to-edge auto-scroll above keeps every item reachable. The popup width is capped to the screen minus `edgePadding`.
 
 ## Dual Mode (Tap + Long-Press Drag)
 
