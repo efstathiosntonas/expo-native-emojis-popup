@@ -271,6 +271,7 @@ object ReactionPopupPresenter {
 
     if (animated) {
       pendingDismisses[overlayView] = finish
+      overlayView.onDisposed = finish
       overlayView.animateOut(onEnd = finish)
     } else {
       finish()

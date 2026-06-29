@@ -14,6 +14,7 @@ class ReactionPopupOverlayView(
 ) : FrameLayout(context) {
   var onBackdropTap: (() -> Unit)? = null
   var onSystemDismiss: (() -> Unit)? = null
+  var onDisposed: (() -> Unit)? = null
   private var animationGeneration = 0
 
   private val backdropView =
@@ -101,6 +102,9 @@ class ReactionPopupOverlayView(
     contentView.isEnabled = false
     onBackdropTap = null
     onSystemDismiss = null
+    val disposed = onDisposed
+    onDisposed = null
+    disposed?.invoke()
   }
 
   override fun onAttachedToWindow() {
