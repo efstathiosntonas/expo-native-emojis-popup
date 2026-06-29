@@ -51,11 +51,14 @@ const EmojisPopupModule: EmojisPopupModuleType = {
     // The native presentation begins on the next main thread frame.
     onOpen?.();
 
-    const result = await showPromise;
-
-    onClose?.(toCloseResult(result));
-
-    return result;
+    try {
+      const result = await showPromise;
+      onClose?.(toCloseResult(result));
+      return result;
+    } catch (error) {
+      onClose?.({ type: 'dismiss', cancelled: true });
+      throw error;
+    }
   },
 };
 
