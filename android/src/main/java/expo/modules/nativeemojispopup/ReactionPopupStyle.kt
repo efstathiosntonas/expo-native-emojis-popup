@@ -25,9 +25,14 @@ enum class ReactionPopupPlacement {
   companion object {
     fun from(value: String?): ReactionPopupPlacement =
       when (value) {
+        null, "auto" -> AUTO
         "above" -> ABOVE
         "below" -> BELOW
-        else -> AUTO
+        else ->
+          throw EmojisPopupException(
+            EmojisPopupErrorCode.INVALID_PARAMS,
+            "preferredPlacement must be one of auto, above, or below.",
+          )
       }
   }
 }
@@ -67,9 +72,9 @@ data class ReactionPopupHaptics(
   companion object {
     fun fromMap(map: Map<String, Any?>?): ReactionPopupHaptics =
       ReactionPopupHaptics(
-        onOpen = map?.get("onOpen") as? Boolean ?: false,
-        onPlus = map?.get("onPlus") as? Boolean ?: false,
-        onSelect = map?.get("onSelect") as? Boolean ?: false,
+        onOpen = boolParam(map, "onOpen", false),
+        onPlus = boolParam(map, "onPlus", false),
+        onSelect = boolParam(map, "onSelect", false),
       )
   }
 }
@@ -83,10 +88,10 @@ data class ReactionPopupAnimation(
   companion object {
     fun fromMap(map: Map<String, Any?>?): ReactionPopupAnimation =
       ReactionPopupAnimation(
-        emojiPopScale = (map?.get("emojiPopScale") as? Number)?.toFloat() ?: 1.12f,
-        itemStaggerMs = (map?.get("itemStaggerMs") as? Number)?.toLong() ?: 18L,
-        openDurationMs = (map?.get("openDurationMs") as? Number)?.toLong() ?: 180L,
-        trayInitialScale = (map?.get("trayInitialScale") as? Number)?.toFloat() ?: 0.96f,
+        emojiPopScale = floatParam(map, "emojiPopScale", 1.12f),
+        itemStaggerMs = longParam(map, "itemStaggerMs", 18L),
+        openDurationMs = longParam(map, "openDurationMs", 180L),
+        trayInitialScale = floatParam(map, "trayInitialScale", 0.96f),
       )
   }
 }
@@ -125,48 +130,42 @@ data class ReactionPopupStyle(
 ) {
   companion object {
     fun fromMap(map: Map<String, Any?>?): ReactionPopupStyle {
-      val parsedEmojiFontSize = (map?.get("emojiFontSize") as? Number)?.toFloat() ?: 26f
+      val parsedEmojiFontSize = floatParam(map, "emojiFontSize", 26f)
       return ReactionPopupStyle(
-        backgroundColor = colorOrNull(map?.get("backgroundColor") as? String)
-          ?: Color.parseColor("#1F1F1F"),
-        backdropColor = colorOrNull(map?.get("backdropColor") as? String)
-          ?: Color.BLACK,
-        backdropOpacity = (map?.get("backdropOpacity") as? Number)?.toFloat() ?: 0.16f,
-        borderColor = colorOrNull(map?.get("borderColor") as? String) ?: Color.TRANSPARENT,
-        borderRadius = (map?.get("borderRadius") as? Number)?.toFloat() ?: 28f,
-        borderWidth = (map?.get("borderWidth") as? Number)?.toFloat() ?: 0f,
-        elevation = (map?.get("elevation") as? Number)?.toFloat() ?: 10f,
+        backgroundColor = colorParam(map, "backgroundColor", Color.parseColor("#1F1F1F")),
+        backdropColor = colorParam(map, "backdropColor", Color.BLACK),
+        backdropOpacity = floatParam(map, "backdropOpacity", 0.16f),
+        borderColor = colorParam(map, "borderColor", Color.TRANSPARENT),
+        borderRadius = floatParam(map, "borderRadius", 28f),
+        borderWidth = floatParam(map, "borderWidth", 0f),
+        elevation = floatParam(map, "elevation", 10f),
         emojiFontSize = parsedEmojiFontSize,
-        gap = (map?.get("gap") as? Number)?.toFloat() ?: 10f,
-        itemBackgroundColor = colorOrNull(map?.get("itemBackgroundColor") as? String)
-          ?: Color.TRANSPARENT,
-        itemBorderColor = colorOrNull(map?.get("itemBorderColor") as? String)
-          ?: Color.TRANSPARENT,
-        itemBorderRadius = (map?.get("itemBorderRadius") as? Number)?.toFloat() ?: 20f,
-        itemBorderWidth = (map?.get("itemBorderWidth") as? Number)?.toFloat() ?: 0f,
-        itemPressedBackgroundColor = colorOrNull(map?.get("itemPressedBackgroundColor") as? String)
-          ?: Color.argb(31, 255, 255, 255),
-        itemSelectedBackgroundColor = colorOrNull(map?.get("itemSelectedBackgroundColor") as? String)
-          ?: Color.argb(36, 255, 255, 255),
-        itemSize = (map?.get("itemSize") as? Number)?.toFloat() ?: (parsedEmojiFontSize + 16f),
-        paddingHorizontal = (map?.get("paddingHorizontal") as? Number)?.toFloat() ?: 12f,
-        paddingVertical = (map?.get("paddingVertical") as? Number)?.toFloat() ?: 10f,
-        plusBackgroundColor = colorOrNull(map?.get("plusBackgroundColor") as? String)
-          ?: Color.argb(20, 255, 255, 255),
-        plusIconColor = colorOrNull(map?.get("plusIconColor") as? String)
-          ?: Color.parseColor("#AFAFAF"),
-        plusPressedBackgroundColor = colorOrNull(map?.get("plusPressedBackgroundColor") as? String)
-          ?: Color.argb(41, 255, 255, 255),
-        shadowColor = colorOrNull(map?.get("shadowColor") as? String) ?: Color.BLACK,
-        hoverScale = (map?.get("hoverScale") as? Number)?.toFloat() ?: 1.6f,
-        hoverTranslationY = (map?.get("hoverTranslationY") as? Number)?.toFloat() ?: 14f,
-        hoverLabelBackgroundColor = colorOrNull(map?.get("hoverLabelBackgroundColor") as? String)
-          ?: Color.argb(192, 0, 0, 0),
-        hoverLabelBorderRadius = (map?.get("hoverLabelBorderRadius") as? Number)?.toFloat() ?: 10f,
-        hoverLabelColor = colorOrNull(map?.get("hoverLabelColor") as? String) ?: Color.WHITE,
-        hoverLabelFontSize = (map?.get("hoverLabelFontSize") as? Number)?.toFloat() ?: 12f,
-        hoverLabelPaddingHorizontal = (map?.get("hoverLabelPaddingHorizontal") as? Number)?.toFloat() ?: 8f,
-        hoverLabelPaddingVertical = (map?.get("hoverLabelPaddingVertical") as? Number)?.toFloat() ?: 4f,
+        gap = floatParam(map, "gap", 10f),
+        itemBackgroundColor = colorParam(map, "itemBackgroundColor", Color.TRANSPARENT),
+        itemBorderColor = colorParam(map, "itemBorderColor", Color.TRANSPARENT),
+        itemBorderRadius = floatParam(map, "itemBorderRadius", 20f),
+        itemBorderWidth = floatParam(map, "itemBorderWidth", 0f),
+        itemPressedBackgroundColor =
+          colorParam(map, "itemPressedBackgroundColor", Color.argb(31, 255, 255, 255)),
+        itemSelectedBackgroundColor =
+          colorParam(map, "itemSelectedBackgroundColor", Color.argb(36, 255, 255, 255)),
+        itemSize = floatParam(map, "itemSize", parsedEmojiFontSize + 16f),
+        paddingHorizontal = floatParam(map, "paddingHorizontal", 12f),
+        paddingVertical = floatParam(map, "paddingVertical", 10f),
+        plusBackgroundColor = colorParam(map, "plusBackgroundColor", Color.argb(20, 255, 255, 255)),
+        plusIconColor = colorParam(map, "plusIconColor", Color.parseColor("#AFAFAF")),
+        plusPressedBackgroundColor =
+          colorParam(map, "plusPressedBackgroundColor", Color.argb(41, 255, 255, 255)),
+        shadowColor = colorParam(map, "shadowColor", Color.BLACK),
+        hoverScale = floatParam(map, "hoverScale", 1.6f),
+        hoverTranslationY = floatParam(map, "hoverTranslationY", 14f),
+        hoverLabelBackgroundColor =
+          colorParam(map, "hoverLabelBackgroundColor", Color.argb(192, 0, 0, 0)),
+        hoverLabelBorderRadius = floatParam(map, "hoverLabelBorderRadius", 10f),
+        hoverLabelColor = colorParam(map, "hoverLabelColor", Color.WHITE),
+        hoverLabelFontSize = floatParam(map, "hoverLabelFontSize", 12f),
+        hoverLabelPaddingHorizontal = floatParam(map, "hoverLabelPaddingHorizontal", 8f),
+        hoverLabelPaddingVertical = floatParam(map, "hoverLabelPaddingVertical", 4f),
       )
     }
   }
@@ -211,17 +210,17 @@ data class ReactionPopupShowParams(
         anchorId = anchorId,
         items = rawItems.map(ReactionPopupItemPayload::fromMap),
         selectedId = map["selectedId"] as? String,
-        centerOnScreen = map["centerOnScreen"] as? Boolean ?: false,
-        dismissOnBackdropPress = map["dismissOnBackdropPress"] as? Boolean ?: true,
-        dismissOnDragOut = map["dismissOnDragOut"] as? Boolean ?: false,
-        edgePadding = (map["edgePadding"] as? Number)?.toFloat() ?: 12f,
-        plusEnabled = map["plusEnabled"] as? Boolean ?: false,
+        centerOnScreen = boolParam(map, "centerOnScreen", false),
+        dismissOnBackdropPress = boolParam(map, "dismissOnBackdropPress", true),
+        dismissOnDragOut = boolParam(map, "dismissOnDragOut", false),
+        edgePadding = floatParam(map, "edgePadding", 12f),
+        plusEnabled = boolParam(map, "plusEnabled", false),
         plusAccessibilityLabel = ((map["plusAccessibilityLabel"] as? String)?.trim())
           ?.takeIf { it.isNotEmpty() }
           ?: "More reactions",
-        preferredPlacement = ReactionPopupPlacement.from(map["preferredPlacement"] as? String),
-        showLabels = map["showLabels"] as? Boolean ?: true,
-        hideLabelsInSafeArea = map["hideLabelsInSafeArea"] as? Boolean ?: true,
+        preferredPlacement = placementParam(map),
+        showLabels = boolParam(map, "showLabels", true),
+        hideLabelsInSafeArea = boolParam(map, "hideLabelsInSafeArea", true),
         haptics = ReactionPopupHaptics.fromMap(optionalDictionary(map["haptics"], "haptics")),
         animation = ReactionPopupAnimation.fromMap(optionalDictionary(map["animation"], "animation")),
         style = ReactionPopupStyle.fromMap(optionalDictionary(map["style"], "style")),
@@ -288,4 +287,62 @@ private fun colorOrNull(value: String?): Int? {
     else -> return null
   }
   return runCatching { Color.parseColor(expanded) }.getOrNull()
+}
+
+private fun colorParam(map: Map<String, Any?>?, key: String, default: Int): Int {
+  val value = map?.get(key) ?: return default
+  if (value !is String) {
+    throw EmojisPopupException(
+      EmojisPopupErrorCode.INVALID_PARAMS,
+      "$key must be a hex color string.",
+    )
+  }
+  return colorOrNull(value)
+    ?: throw EmojisPopupException(
+      EmojisPopupErrorCode.INVALID_PARAMS,
+      "$key must be a valid hex color string.",
+    )
+}
+
+private fun numberParam(map: Map<String, Any?>?, key: String): Double? {
+  val value = map?.get(key) ?: return null
+  val number = value as? Number
+    ?: throw EmojisPopupException(
+      EmojisPopupErrorCode.INVALID_PARAMS,
+      "$key must be a number.",
+    )
+  val asDouble = number.toDouble()
+  if (!asDouble.isFinite()) {
+    throw EmojisPopupException(
+      EmojisPopupErrorCode.INVALID_PARAMS,
+      "$key must be a finite number.",
+    )
+  }
+  return asDouble
+}
+
+private fun floatParam(map: Map<String, Any?>?, key: String, default: Float): Float =
+  numberParam(map, key)?.toFloat() ?: default
+
+private fun longParam(map: Map<String, Any?>?, key: String, default: Long): Long =
+  numberParam(map, key)?.toLong() ?: default
+
+private fun boolParam(map: Map<String, Any?>?, key: String, default: Boolean): Boolean {
+  val value = map?.get(key) ?: return default
+  return value as? Boolean
+    ?: throw EmojisPopupException(
+      EmojisPopupErrorCode.INVALID_PARAMS,
+      "$key must be a boolean.",
+    )
+}
+
+private fun placementParam(map: Map<String, Any?>): ReactionPopupPlacement {
+  val value = map["preferredPlacement"] ?: return ReactionPopupPlacement.AUTO
+  if (value !is String) {
+    throw EmojisPopupException(
+      EmojisPopupErrorCode.INVALID_PARAMS,
+      "preferredPlacement must be a string.",
+    )
+  }
+  return ReactionPopupPlacement.from(value)
 }
