@@ -387,7 +387,3 @@ object ReactionPopupPresenter {
     SELECT,
   }
 }
-
-private fun View.removeFromParent() {
-  (parent as? ViewGroup)?.removeView(this)
-}

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 
 class ReactionPopupOverlayView(
@@ -16,6 +17,7 @@ class ReactionPopupOverlayView(
   var onSystemDismiss: (() -> Unit)? = null
   var onDisposed: (() -> Unit)? = null
   private var animationGeneration = 0
+  private var detaching = false
 
   private val backdropView =
     View(context).apply {
@@ -113,8 +115,16 @@ class ReactionPopupOverlayView(
   }
 
   override fun onDetachedFromWindow() {
+    // Android dispatches detach before unlinking the child, so disposing here
+    // must not re-enter removeView on the in-flight parent.
+    detaching = true
     dispose()
     super.onDetachedFromWindow()
+  }
+
+  fun removeFromParent() {
+    if (detaching) return
+    (parent as? ViewGroup)?.removeView(this)
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
