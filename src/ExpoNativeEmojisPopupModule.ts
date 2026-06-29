@@ -3,12 +3,14 @@ import { requireNativeModule } from 'expo-modules-core';
 import type {
   NativeReactionPopupCloseResult,
   NativeReactionPopupResult,
-  ShowReactionPopupParams
+  ShowReactionPopupParams,
 } from './ExpoNativeEmojisPopup.types';
 
 interface NativeEmojisPopupModule {
   dismiss(): Promise<void>;
-  show(params: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'>): Promise<NativeReactionPopupResult>;
+  show(
+    params: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'>
+  ): Promise<NativeReactionPopupResult>;
 }
 
 export interface EmojisPopupModuleType {
@@ -20,8 +22,7 @@ let cachedModule: NativeEmojisPopupModule | null = null;
 
 function getModule(): NativeEmojisPopupModule {
   if (cachedModule == null) {
-    cachedModule =
-      requireNativeModule<NativeEmojisPopupModule>('ExpoNativeEmojisPopup');
+    cachedModule = requireNativeModule<NativeEmojisPopupModule>('ExpoNativeEmojisPopup');
   }
 
   return cachedModule;
@@ -55,7 +56,7 @@ const EmojisPopupModule: EmojisPopupModuleType = {
     onClose?.(toCloseResult(result));
 
     return result;
-  }
+  },
 };
 
 export default EmojisPopupModule;
