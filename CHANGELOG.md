@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.1.3](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.2...v1.1.3) (2026-06-29)
+
+### Bug Fixes
+
+* **android:** avoid re-removing overlay from detach cleanup ([06a34e4](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/06a34e4aee2c89438aa053c07ddaca38950e54f5))
+* **android:** fall back to the opposite side when preferred placement does not fit ([2e5af0d](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/2e5af0d357bc41962ca1f2ed3ff3a905bb6df46e))
+* **android:** invalidate hover hit-rects when the emoji row scrolls ([884e1ff](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/884e1ff53e4b47d56ab3c2ffba1b7f86e5edf908))
+* **android:** only enter drag state after the popup is presented ([f5fbc50](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/f5fbc50226235a4e817983c2b3e0afa964f805a9))
+* **android:** read currentActivity on the main thread ([1c3d72a](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/1c3d72a71bcffd097d70cc2847084af78b934e26))
+* **android:** reject invalid style, animation, and placement params ([6f05473](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/6f0547314bc0f6587b2f431b04d238cc05ef2717))
+* **android:** render item pressed color via a single selection mechanism ([31b0115](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/31b0115354394f9970f0339b658642dadc7617ab))
+* **android:** resolve hung show() promise and Activity leak on overlay detach ([41b6e87](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/41b6e87438dd735dbb7e2638a129f3d491c3b921))
+* guard drag-to-tap callbacks against a stale overlay ([9d1580e](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/9d1580eaa45d91a5fe9224dd3b05b481da38c84e))
+* **ios:** align BELOW placement tie-break with above/auto ([2003efd](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/2003efd0e44fe6052e29b6874dc43adb9febd89a))
+* **ios:** cancel the deferred entrance animation on dismiss ([3a94343](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/3a9434363e457d679289383673d0caa22df0e5ff))
+* **js:** avoid double onClose when success callback throws ([0933c8d](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/0933c8daec6b178b1e6ed426c5caf46f9a721a4c))
+* keep onOpen and onClose symmetric when native show() rejects ([cb16e4d](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/cb16e4dd3050b29285d77f61c6b995e38c25838c))
+
+### Style
+
+* apply prettier formatting to ExpoNativeEmojisPopupModule ([6132261](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/6132261efd1b19a2c27a422500ec49f3db1ec44e))
+
 ## [1.1.2](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.1...v1.1.2) (2026-05-09)
 
 ### Bug Fixes
