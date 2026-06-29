@@ -203,27 +203,27 @@ object ReactionPopupPresenter {
     val overlayView = activeOverlayView ?: run { onDismiss(); return }
 
     overlayView.contentView.onSelect = { id ->
-      if (activeOverlayView != null) {
+      if (activeOverlayView === overlayView) {
         triggerHapticIfNeeded(overlayView.contentView, params, kind = HapticKind.SELECT)
         dismissCurrent(animated = true, result = mapOf("type" to "select", "id" to id))
         onSelect(id)
       }
     }
     overlayView.contentView.onPlus = {
-      if (activeOverlayView != null) {
+      if (activeOverlayView === overlayView) {
         triggerHapticIfNeeded(overlayView.contentView, params, kind = HapticKind.PLUS)
         dismissCurrent(animated = true, result = mapOf("type" to "plus"))
         onPlus()
       }
     }
     overlayView.enableBackdropDismiss {
-      if (activeOverlayView != null) {
+      if (activeOverlayView === overlayView) {
         dismissCurrent(animated = true, result = mapOf("type" to "dismiss"))
         onDismiss()
       }
     }
     overlayView.onSystemDismiss = {
-      if (activeOverlayView != null) {
+      if (activeOverlayView === overlayView) {
         dismissCurrent(animated = true, result = mapOf("type" to "dismiss"))
         onDismiss()
       }

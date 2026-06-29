@@ -124,8 +124,8 @@ final class ReactionPopupOverlayPresenter {
       return
     }
 
-    overlayView.trayView.actionHandler = { [weak self] action in
-      guard let self, self.activeOverlayView != nil else { return }
+    overlayView.trayView.actionHandler = { [weak self, weak overlayView] action in
+      guard let self, let overlayView, self.activeOverlayView === overlayView else { return }
       switch action {
       case let .select(id):
         self.performSelectionHapticIfNeeded(params: params)
@@ -138,8 +138,8 @@ final class ReactionPopupOverlayPresenter {
       }
     }
 
-    overlayView.enableInteractiveDismiss { [weak self] in
-      guard let self, self.activeOverlayView != nil else { return }
+    overlayView.enableInteractiveDismiss { [weak self, weak overlayView] in
+      guard let self, let overlayView, self.activeOverlayView === overlayView else { return }
       self.dismissCurrent(animated: true, result: ["type": "dismiss"])
       onDismiss()
     }
