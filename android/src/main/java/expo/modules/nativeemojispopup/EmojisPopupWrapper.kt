@@ -59,13 +59,15 @@ class EmojisPopupWrapper(
 
   private val longPressRunnable = Runnable {
     val params = parsedDragParams ?: return@Runnable
-    isDragging = true
     pendingLongPress = false
 
-    setParentInterceptionDisabled(true)
-
     val activity = moduleAppContext.currentActivity
-    ReactionPopupPresenter.showForDrag(activity, params)
+    if (!ReactionPopupPresenter.showForDrag(activity, params)) {
+      return@Runnable
+    }
+
+    isDragging = true
+    setParentInterceptionDisabled(true)
 
     val cancel = MotionEvent.obtain(
       SystemClock.uptimeMillis(), SystemClock.uptimeMillis(),

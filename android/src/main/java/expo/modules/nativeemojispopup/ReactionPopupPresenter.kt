@@ -129,16 +129,16 @@ object ReactionPopupPresenter {
 
   data class DragResult(val type: String, val id: String?)
 
-  fun showForDrag(activity: Activity?, params: ReactionPopupShowParams) {
+  fun showForDrag(activity: Activity?, params: ReactionPopupShowParams): Boolean {
     dismissCurrent(animated = false, result = mapOf("type" to "dismiss"))
 
-    val currentActivity = activity ?: return
-    val contentRoot = currentActivity.window?.decorView as? ViewGroup ?: return
-    val anchorView = EmojisPopupWrapper.anchorView(params.anchorId) ?: return
+    val currentActivity = activity ?: return false
+    val contentRoot = currentActivity.window?.decorView as? ViewGroup ?: return false
+    val anchorView = EmojisPopupWrapper.anchorView(params.anchorId) ?: return false
 
     val anchorRect = Rect()
     val isVisible = anchorView.getGlobalVisibleRect(anchorRect)
-    if (!isVisible || anchorRect.width() <= 0 || anchorRect.height() <= 0) return
+    if (!isVisible || anchorRect.width() <= 0 || anchorRect.height() <= 0) return false
 
     removeOrphanedOverlays(contentRoot)
 
@@ -160,6 +160,7 @@ object ReactionPopupPresenter {
     activeOverlayView = overlayView
     triggerHapticIfNeeded(contentView, params, kind = HapticKind.OPEN)
     overlayView.animateIn()
+    return true
   }
 
   fun updateDragPosition(rawX: Float, rawY: Float): String? {
