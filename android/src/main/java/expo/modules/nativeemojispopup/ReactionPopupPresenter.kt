@@ -322,16 +322,16 @@ object ReactionPopupPresenter {
     val availableAbove = anchorRect.top - topInset - edgePadding - gap
     val availableBelow = contentRoot.height - bottomInset - edgePadding - anchorRect.bottom - gap
 
+    val fitsAbove = availableAbove >= trayHeight
+    val fitsBelow = availableBelow >= trayHeight
     val placeAbove =
       when (params.preferredPlacement) {
-        ReactionPopupPlacement.ABOVE -> true
-        ReactionPopupPlacement.BELOW -> false
+        ReactionPopupPlacement.ABOVE ->
+          if (fitsAbove) true else if (fitsBelow) false else availableAbove >= availableBelow
+        ReactionPopupPlacement.BELOW ->
+          if (fitsBelow) false else if (fitsAbove) true else availableAbove >= availableBelow
         ReactionPopupPlacement.AUTO ->
-          when {
-            availableAbove >= trayHeight -> true
-            availableBelow >= trayHeight -> false
-            else -> availableAbove >= availableBelow
-          }
+          if (fitsAbove) true else if (fitsBelow) false else availableAbove >= availableBelow
       }
 
     val proposedTop =
