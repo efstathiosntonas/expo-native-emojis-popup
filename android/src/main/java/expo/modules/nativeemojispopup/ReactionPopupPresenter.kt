@@ -19,14 +19,14 @@ object ReactionPopupPresenter {
   private val pendingDismisses = mutableMapOf<ReactionPopupOverlayView, () -> Unit>()
 
   suspend fun show(
-    activity: Activity?,
+    activityProvider: () -> Activity?,
     params: ReactionPopupShowParams,
   ): Map<String, Any?> =
     withContext(Dispatchers.Main.immediate) {
       dismissCurrent(animated = false, result = mapOf("type" to "dismiss"))
 
       val currentActivity =
-        activity
+        activityProvider()
           ?: throw EmojisPopupException(
             EmojisPopupErrorCode.PRESENTATION_FAILED,
             "Emojis popup requires an active activity.",

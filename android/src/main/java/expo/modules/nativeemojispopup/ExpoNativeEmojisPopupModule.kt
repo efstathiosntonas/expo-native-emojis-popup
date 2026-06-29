@@ -11,7 +11,7 @@ class ExpoNativeEmojisPopupModule : Module() {
 
       AsyncFunction("show") Coroutine { params: Map<String, Any?> ->
         val showParams = ReactionPopupShowParams.fromMap(params)
-        ReactionPopupPresenter.show(appContext.currentActivity, showParams)
+        ReactionPopupPresenter.show({ appContext.currentActivity }, showParams)
       }
 
       AsyncFunction("dismiss") Coroutine { ->
