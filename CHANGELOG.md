@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.4](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.3...v1.1.4) (2026-06-29)
+
+### Bug Fixes
+
+* contain emoji overflow within the popup and keep items reachable ([#9](https://github.com/efstathiosntonas/expo-native-emojis-popup/issues/9)) ([49e411c](https://github.com/efstathiosntonas/expo-native-emojis-popup/commit/49e411cfc69b7f9426946635d6b5365fbf8141af))
+
 ## [1.1.3](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.2...v1.1.3) (2026-06-29)
 
 ### Bug Fixes
