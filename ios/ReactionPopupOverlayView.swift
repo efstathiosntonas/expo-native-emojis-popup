@@ -8,6 +8,7 @@ final class ReactionPopupOverlayView: UIView {
   let trayView: ReactionPopupContentView
   private var dismissHandler: () -> Void
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
+  private var entranceWorkItem: DispatchWorkItem?
 
   init(
     params: ReactionPopupShowParams,
@@ -95,10 +96,12 @@ final class ReactionPopupOverlayView: UIView {
       UIAccessibility.post(notification: .screenChanged, argument: self.trayView)
     }
 
-    DispatchQueue.main.asyncAfter(deadline: .now() + openDuration * 0.35) { [weak self] in
+    let entranceWorkItem = DispatchWorkItem { [weak self] in
       guard let self else { return }
       self.trayView.animateEntrance(reduceMotion: self.reduceMotionEnabled)
     }
+    self.entranceWorkItem = entranceWorkItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + openDuration * 0.35, execute: entranceWorkItem)
   }
 
   func enableInteractiveDismiss(_ handler: @escaping () -> Void) {
@@ -111,6 +114,8 @@ final class ReactionPopupOverlayView: UIView {
   }
 
   func dismiss(animated: Bool, completion: @escaping () -> Void) {
+    entranceWorkItem?.cancel()
+    entranceWorkItem = nil
     backdropButton.isUserInteractionEnabled = false
 
     guard animated else {
