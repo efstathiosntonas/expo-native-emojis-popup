@@ -90,6 +90,7 @@ class ReactionPopupLayout(
 
     scrollView.addView(row)
     addView(scrollView)
+    scrollView.setOnScrollChangeListener { _, _, _, _, _ -> originalScreenLocations = null }
 
     params.items.forEachIndexed { index, item ->
       row.addView(makeEmojiTarget(item))
