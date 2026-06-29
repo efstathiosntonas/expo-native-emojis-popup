@@ -5,6 +5,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -29,14 +30,11 @@ class ReactionPopupLayout(
 
   private data class TargetSpec(
     val view: TextView,
-    val baseColor: Int,
-    val pressedColor: Int,
     val onActivate: () -> Unit,
   )
 
   private val targets = mutableListOf<TargetSpec>()
   private val targetNames = mutableMapOf<TargetSpec, String>()
-  private var activeTarget: TargetSpec? = null
   private var hoveredTarget: TargetSpec? = null
   private val runningAnimations = mutableMapOf<Pair<View, DynamicAnimation.ViewProperty>, SpringAnimation>()
   private var originalScreenLocations: List<IntArray>? = null
@@ -247,29 +245,15 @@ class ReactionPopupLayout(
   }
 
   @SuppressLint("ClickableViewAccessibility")
-  override fun onTouchEvent(event: MotionEvent): Boolean {
+  override fun onTouchEvent(event: MotionEvent): Boolean =
     when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-        val target = targetAt(event.rawX, event.rawY)
-        updateActiveTarget(target)
-        return true
-      }
+      MotionEvent.ACTION_DOWN,
+      MotionEvent.ACTION_MOVE,
+      MotionEvent.ACTION_UP,
+      MotionEvent.ACTION_CANCEL -> true
 
-      MotionEvent.ACTION_UP -> {
-        val target = targetAt(event.rawX, event.rawY) ?: activeTarget
-        updateActiveTarget(null)
-        target?.onActivate?.invoke()
-        return true
-      }
-
-      MotionEvent.ACTION_CANCEL -> {
-        updateActiveTarget(null)
-        return true
-      }
+      else -> super.onTouchEvent(event)
     }
-
-    return super.onTouchEvent(event)
-  }
 
   private fun makeEmojiTarget(item: ReactionPopupItemPayload): TextView {
     val baseColor =
@@ -317,15 +301,13 @@ class ReactionPopupLayout(
       isClickable = true
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
       setTextColor(textColor)
-      background = targetBackground(baseColor)
+      background = targetBackground(baseColor, pressedColor)
       layoutParams = MarginLayoutParams(dp(params.style.itemSize), dp(params.style.itemSize))
       setOnClickListener { onActivate() }
     }
 
     val spec = TargetSpec(
       view = view,
-      baseColor = baseColor,
-      pressedColor = pressedColor,
       onActivate = onActivate,
     )
     targets.add(spec)
@@ -494,19 +476,13 @@ class ReactionPopupLayout(
     }?.let { targets[it] }
   }
 
-  private fun updateActiveTarget(target: TargetSpec?) {
-    if (activeTarget === target) {
-      return
+  private fun targetBackground(baseColor: Int, pressedColor: Int) =
+    StateListDrawable().apply {
+      addState(intArrayOf(android.R.attr.state_pressed), itemDrawable(pressedColor))
+      addState(intArrayOf(), itemDrawable(baseColor))
     }
 
-    activeTarget = target
-    targets.forEach { spec ->
-      val color = if (spec === target) spec.pressedColor else spec.baseColor
-      spec.view.background = targetBackground(color)
-    }
-  }
-
-  private fun targetBackground(color: Int) =
+  private fun itemDrawable(color: Int) =
     GradientDrawable().apply {
       shape = GradientDrawable.RECTANGLE
       cornerRadius = dp(params.style.itemBorderRadius).toFloat()
