@@ -174,7 +174,7 @@ final class ReactionPopupOverlayView: UIView {
       } else if fitsAbove {
         placement = .above
       } else {
-        placement = availableBelow > availableAbove ? .below : .above
+        placement = availableAbove >= availableBelow ? .above : .below
       }
     case .auto:
       if fitsAbove {
