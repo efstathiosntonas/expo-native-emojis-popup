@@ -168,36 +168,38 @@ final class ReactionPopupContentView: UIView {
         button.alpha = 1
       }
 
-      let scaleUp = CABasicAnimation(keyPath: "transform.scale")
-      scaleUp.fromValue = 0.88
-      scaleUp.toValue = popScale
-      scaleUp.beginTime = CACurrentMediaTime() + delay
-      scaleUp.duration = duration * 0.68
-      scaleUp.fillMode = .backwards
-      scaleUp.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      // One keyframe animation, so the 0.88 start is not hidden behind a second scale animation.
+      let scale = CAKeyframeAnimation(keyPath: "transform.scale")
+      scale.values = [0.88, popScale, 1.0]
+      scale.keyTimes = [0, 0.68, 1]
+      scale.timingFunctions = [
+        CAMediaTimingFunction(name: .easeOut),
+        CAMediaTimingFunction(name: .easeInEaseOut)
+      ]
+      scale.beginTime = delay
+      scale.duration = duration
+      scale.fillMode = .backwards
 
-      let transReset = CABasicAnimation(keyPath: "transform.translation.y")
-      transReset.fromValue = 8.0
-      transReset.toValue = 0.0
-      transReset.beginTime = CACurrentMediaTime() + delay
-      transReset.duration = duration * 0.68
-      transReset.fillMode = .backwards
-      transReset.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      let lift = CABasicAnimation(keyPath: "transform.translation.y")
+      lift.fromValue = 8.0
+      lift.toValue = 0.0
+      lift.beginTime = delay
+      lift.duration = duration * 0.68
+      lift.fillMode = .backwards
+      lift.timingFunction = CAMediaTimingFunction(name: .easeOut)
 
-      let scaleDown = CABasicAnimation(keyPath: "transform.scale")
-      scaleDown.fromValue = popScale
-      scaleDown.toValue = 1.0
-      scaleDown.beginTime = CACurrentMediaTime() + delay + duration * 0.68
-      scaleDown.duration = duration * 0.32
-      scaleDown.fillMode = .backwards
-      scaleDown.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      // The stagger lives inside the group and the group keeps beginTime 0, so Core Animation
+      // starts it at the commit in the layer's own clock. An absolute CACurrentMediaTime() start
+      // lands in the past or the future when an ancestor layer's clock is shifted or the commit is
+      // late: the emoji then skips its entrance, or holds at its start offset and rises late.
+      let entrance = CAAnimationGroup()
+      entrance.animations = [scale, lift]
+      entrance.duration = delay + duration
 
       button.layer.setValue(1.0, forKeyPath: "transform.scale")
       button.layer.setValue(0.0, forKeyPath: "transform.translation.y")
 
-      button.layer.add(scaleUp, forKey: "entrance-scale-up-\(index)")
-      button.layer.add(transReset, forKey: "entrance-trans-\(index)")
-      button.layer.add(scaleDown, forKey: "entrance-scale-down-\(index)")
+      button.layer.add(entrance, forKey: "entrance")
     }
   }
 
