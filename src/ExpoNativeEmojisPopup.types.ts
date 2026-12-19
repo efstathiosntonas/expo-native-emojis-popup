@@ -98,7 +98,7 @@ export type ShowReactionPopupParams = {
   style?: NativeReactionPopupStyle;
   showLabels?: boolean;
   hideLabelsInSafeArea?: boolean;
-  /** Runs after dispatch. Callback errors are logged and do not change the show promise. */
+  /** Runs once native has presented the popup, never when show() rejects. Callback errors are logged. */
   onOpen?: () => void;
   /** Runs once, with a cancelled dismissal on failure. Callback errors are logged separately. */
   onClose?: (result: NativeReactionPopupCloseResult) => void;
