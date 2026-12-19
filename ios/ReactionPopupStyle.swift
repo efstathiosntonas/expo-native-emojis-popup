@@ -86,156 +86,58 @@ struct ReactionPopupStyle {
   let hoverLabelPaddingVertical: CGFloat
 
   init(dictionary: [String: Any]?) throws {
-    let backdropBaseColor = try ReactionPopupParser.color(
-      dictionary?["backdropColor"],
-      key: "style.backdropColor"
-    ) ?? UIColor.black
-    let backdropOpacity = try ReactionPopupParser.cgFloat(
-      dictionary?["backdropOpacity"],
-      key: "style.backdropOpacity"
-    ) ?? 0.16
+    func color(_ key: String) throws -> UIColor? {
+      try ReactionPopupParser.color(dictionary?[key], key: "style.\(key)")
+    }
+    func number(_ key: String) throws -> CGFloat? {
+      try ReactionPopupParser.cgFloat(dictionary?[key], key: "style.\(key)")
+    }
+    func nonnegative(_ key: String) throws -> CGFloat? {
+      try ReactionPopupParser.nonnegative(dictionary?[key], key: "style.\(key)")
+    }
 
-    backgroundColor = try ReactionPopupParser.color(
-      dictionary?["backgroundColor"],
-      key: "style.backgroundColor"
-    ) ?? UIColor(red: 0x1F/255.0, green: 0x1F/255.0, blue: 0x1F/255.0, alpha: 1)
+    let backdropBaseColor = try color("backdropColor") ?? UIColor.black
+    let backdropOpacity = try number("backdropOpacity") ?? 0.16
+
+    backgroundColor = try color("backgroundColor")
+      ?? UIColor(red: 0x1F/255.0, green: 0x1F/255.0, blue: 0x1F/255.0, alpha: 1)
     backdropColor = backdropBaseColor.withAlphaComponent(max(0, min(1, backdropOpacity)))
-    borderColor = try ReactionPopupParser.color(
-      dictionary?["borderColor"],
-      key: "style.borderColor"
-    ) ?? UIColor.clear
-    borderRadius = try ReactionPopupParser.cgFloat(
-      dictionary?["borderRadius"],
-      key: "style.borderRadius"
-    ) ?? 28
-    borderWidth = try ReactionPopupParser.cgFloat(
-      dictionary?["borderWidth"],
-      key: "style.borderWidth"
-    ) ?? 0
-    elevation = try ReactionPopupParser.cgFloat(
-      dictionary?["elevation"],
-      key: "style.elevation"
-    ) ?? 10
-    emojiFontSize = try ReactionPopupParser.cgFloat(
-      dictionary?["emojiFontSize"],
-      key: "style.emojiFontSize"
-    ) ?? 26
-    emojiPopScale = try ReactionPopupParser.cgFloat(
-      dictionary?["emojiPopScale"],
-      key: "style.emojiPopScale"
-    ) ?? 1.12
-    gap = try ReactionPopupParser.nonnegative(
-      dictionary?["gap"],
-      key: "style.gap"
-    ) ?? 10
-    itemBackgroundColor = try ReactionPopupParser.color(
-      dictionary?["itemBackgroundColor"],
-      key: "style.itemBackgroundColor"
-    ) ?? UIColor.clear
-    itemBorderColor = try ReactionPopupParser.color(
-      dictionary?["itemBorderColor"],
-      key: "style.itemBorderColor"
-    ) ?? UIColor.clear
-    itemBorderRadius = try ReactionPopupParser.cgFloat(
-      dictionary?["itemBorderRadius"],
-      key: "style.itemBorderRadius"
-    ) ?? 20
-    itemBorderWidth = try ReactionPopupParser.cgFloat(
-      dictionary?["itemBorderWidth"],
-      key: "style.itemBorderWidth"
-    ) ?? 0
-    itemSelectedBackgroundColor = try ReactionPopupParser.color(
-      dictionary?["itemSelectedBackgroundColor"],
-      key: "style.itemSelectedBackgroundColor"
-    ) ?? UIColor.tertiarySystemFill
-    itemPressedBackgroundColor = try ReactionPopupParser.color(
-      dictionary?["itemPressedBackgroundColor"],
-      key: "style.itemPressedBackgroundColor"
-    ) ?? itemSelectedBackgroundColor.withAlphaComponent(0.8)
-    itemSize = try ReactionPopupParser.cgFloat(
-      dictionary?["itemSize"],
-      key: "style.itemSize"
-    ) ?? (emojiFontSize + 16)
+    borderColor = try color("borderColor") ?? UIColor.clear
+    borderRadius = try number("borderRadius") ?? 28
+    borderWidth = try number("borderWidth") ?? 0
+    elevation = try number("elevation") ?? 10
+    emojiFontSize = try number("emojiFontSize") ?? 26
+    emojiPopScale = try number("emojiPopScale") ?? 1.12
+    gap = try nonnegative("gap") ?? 10
+    itemBackgroundColor = try color("itemBackgroundColor") ?? UIColor.clear
+    itemBorderColor = try color("itemBorderColor") ?? UIColor.clear
+    itemBorderRadius = try number("itemBorderRadius") ?? 20
+    itemBorderWidth = try number("itemBorderWidth") ?? 0
+    itemSelectedBackgroundColor = try color("itemSelectedBackgroundColor") ?? UIColor.tertiarySystemFill
+    itemPressedBackgroundColor = try color("itemPressedBackgroundColor")
+      ?? itemSelectedBackgroundColor.withAlphaComponent(0.8)
+    itemSize = try number("itemSize") ?? (emojiFontSize + 16)
     guard itemSize > 0 else {
       throw EmojisPopupError(.invalidParams, description: "style.itemSize must be positive")
     }
-    paddingHorizontal = try ReactionPopupParser.nonnegative(
-      dictionary?["paddingHorizontal"],
-      key: "style.paddingHorizontal"
-    ) ?? 12
-    paddingVertical = try ReactionPopupParser.nonnegative(
-      dictionary?["paddingVertical"],
-      key: "style.paddingVertical"
-    ) ?? 10
-    plusBackgroundColor = try ReactionPopupParser.color(
-      dictionary?["plusBackgroundColor"],
-      key: "style.plusBackgroundColor"
-    ) ?? itemBackgroundColor
-    plusIconColor = try ReactionPopupParser.color(
-      dictionary?["plusIconColor"],
-      key: "style.plusIconColor"
-    ) ?? UIColor.secondaryLabel
-    plusPressedBackgroundColor = try ReactionPopupParser.color(
-      dictionary?["plusPressedBackgroundColor"],
-      key: "style.plusPressedBackgroundColor"
-    ) ?? itemPressedBackgroundColor
-    shadowColor = try ReactionPopupParser.color(
-      dictionary?["shadowColor"],
-      key: "style.shadowColor"
-    ) ?? UIColor.black
-    shadowOffsetX = try ReactionPopupParser.cgFloat(
-      dictionary?["shadowOffsetX"],
-      key: "style.shadowOffsetX"
-    ) ?? 0
-    shadowOffsetY = try ReactionPopupParser.cgFloat(
-      dictionary?["shadowOffsetY"],
-      key: "style.shadowOffsetY"
-    ) ?? 8
-    shadowOpacity = Float(
-      max(
-        0,
-        min(
-          1,
-          try ReactionPopupParser.cgFloat(dictionary?["shadowOpacity"], key: "style.shadowOpacity") ?? 0.18
-        )
-      )
-    )
-    shadowRadius = try ReactionPopupParser.cgFloat(
-      dictionary?["shadowRadius"],
-      key: "style.shadowRadius"
-    ) ?? 16
-    hoverScale = try ReactionPopupParser.cgFloat(
-      dictionary?["hoverScale"],
-      key: "style.hoverScale"
-    ) ?? 1.6
-    hoverTranslationY = try ReactionPopupParser.cgFloat(
-      dictionary?["hoverTranslationY"],
-      key: "style.hoverTranslationY"
-    ) ?? 14
-    hoverLabelBackgroundColor = try ReactionPopupParser.color(
-      dictionary?["hoverLabelBackgroundColor"],
-      key: "style.hoverLabelBackgroundColor"
-    ) ?? UIColor.black.withAlphaComponent(0.75)
-    hoverLabelBorderRadius = try ReactionPopupParser.cgFloat(
-      dictionary?["hoverLabelBorderRadius"],
-      key: "style.hoverLabelBorderRadius"
-    ) ?? 10
-    hoverLabelColor = try ReactionPopupParser.color(
-      dictionary?["hoverLabelColor"],
-      key: "style.hoverLabelColor"
-    ) ?? UIColor.white
-    hoverLabelFontSize = try ReactionPopupParser.cgFloat(
-      dictionary?["hoverLabelFontSize"],
-      key: "style.hoverLabelFontSize"
-    ) ?? 12
-    hoverLabelPaddingHorizontal = try ReactionPopupParser.cgFloat(
-      dictionary?["hoverLabelPaddingHorizontal"],
-      key: "style.hoverLabelPaddingHorizontal"
-    ) ?? 8
-    hoverLabelPaddingVertical = try ReactionPopupParser.cgFloat(
-      dictionary?["hoverLabelPaddingVertical"],
-      key: "style.hoverLabelPaddingVertical"
-    ) ?? 4
+    paddingHorizontal = try nonnegative("paddingHorizontal") ?? 12
+    paddingVertical = try nonnegative("paddingVertical") ?? 10
+    plusBackgroundColor = try color("plusBackgroundColor") ?? itemBackgroundColor
+    plusIconColor = try color("plusIconColor") ?? UIColor.secondaryLabel
+    plusPressedBackgroundColor = try color("plusPressedBackgroundColor") ?? itemPressedBackgroundColor
+    shadowColor = try color("shadowColor") ?? UIColor.black
+    shadowOffsetX = try number("shadowOffsetX") ?? 0
+    shadowOffsetY = try number("shadowOffsetY") ?? 8
+    shadowOpacity = Float(max(0, min(1, try number("shadowOpacity") ?? 0.18)))
+    shadowRadius = try number("shadowRadius") ?? 16
+    hoverScale = try number("hoverScale") ?? 1.6
+    hoverTranslationY = try number("hoverTranslationY") ?? 14
+    hoverLabelBackgroundColor = try color("hoverLabelBackgroundColor") ?? UIColor.black.withAlphaComponent(0.75)
+    hoverLabelBorderRadius = try number("hoverLabelBorderRadius") ?? 10
+    hoverLabelColor = try color("hoverLabelColor") ?? UIColor.white
+    hoverLabelFontSize = try number("hoverLabelFontSize") ?? 12
+    hoverLabelPaddingHorizontal = try number("hoverLabelPaddingHorizontal") ?? 8
+    hoverLabelPaddingVertical = try number("hoverLabelPaddingVertical") ?? 4
   }
 }
 
@@ -354,8 +256,7 @@ struct ReactionPopupShowParams {
 
 private enum ReactionPopupParser {
   static func nonNull(_ value: Any?) -> Any? {
-    // Expo view props can carry Optional<Any>.none boxed as Any. Bridging it
-    // to Objective-C yields the same NSNull as a JS null in the imperative API.
+    // Expo props box Optional.none as Any, which bridges to NSNull like a JS null.
     guard let value, !(value as AnyObject is NSNull) else { return nil }
     return value
   }

@@ -150,4 +150,38 @@ final class ReactionPopupStyleTests: XCTestCase {
       XCTAssertEqual(alpha, CGFloat(expectedAlpha), accuracy: 0.001)
     }
   }
+
+  func testEveryStyleKeyReportsItsOwnKeyAndKind() {
+    let colors = [
+      "backdropColor", "backgroundColor", "borderColor", "itemBackgroundColor", "itemBorderColor",
+      "itemSelectedBackgroundColor", "itemPressedBackgroundColor", "plusBackgroundColor", "plusIconColor",
+      "plusPressedBackgroundColor", "shadowColor", "hoverLabelBackgroundColor", "hoverLabelColor"
+    ]
+    let numbers = [
+      "backdropOpacity", "borderRadius", "borderWidth", "elevation", "emojiFontSize", "emojiPopScale",
+      "itemBorderRadius", "itemBorderWidth", "itemSize", "shadowOffsetX", "shadowOffsetY", "shadowOpacity",
+      "shadowRadius", "hoverScale", "hoverTranslationY", "hoverLabelBorderRadius", "hoverLabelFontSize",
+      "hoverLabelPaddingHorizontal", "hoverLabelPaddingVertical"
+    ]
+    let nonnegatives = ["gap", "paddingHorizontal", "paddingVertical"]
+    XCTAssertEqual(colors.count + numbers.count + nonnegatives.count, 35)
+
+    func assertMessage(_ key: String, _ value: Any, _ message: String, line: UInt = #line) {
+      XCTAssertThrowsError(try parse(["style": [key: value]]), key, line: line) { error in
+        let error = error as? EmojisPopupError
+        XCTAssertEqual(error?.code, "INVALID_PARAMS", key, line: line)
+        XCTAssertEqual(error?.reason, message, line: line)
+      }
+    }
+    for key in colors {
+      assertMessage(key, "#12345", "style.\(key) must be a valid hex color string")
+    }
+    for key in numbers + nonnegatives {
+      assertMessage(key, "1", "style.\(key) must be a finite number")
+    }
+    for key in nonnegatives {
+      assertMessage(key, -1, "style.\(key) must be nonnegative")
+    }
+    assertMessage("itemSize", 0, "style.itemSize must be positive")
+  }
 }
