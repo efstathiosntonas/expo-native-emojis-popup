@@ -1,20 +1,7 @@
-import React, { useCallback, useState } from 'react';
-import { Pressable, Text } from 'react-native';
-import { EmojisPopup, EmojisPopupModule } from 'expo-native-emojis-popup';
-import type { NativeReactionPopupItem, NativeReactionPopupStyle } from 'expo-native-emojis-popup';
+import React from 'react';
+import type { NativeReactionPopupStyle } from 'expo-native-emojis-popup';
 import { DemoCard } from './DemoCard';
-import { sharedStyles } from './sharedStyles';
-
-const EMOJI_ITEMS: NativeReactionPopupItem[] = [
-  { emoji: '\u{1F44D}', emoji_name: 'Like', id: 'like' },
-  { emoji: '\u2764\uFE0F', emoji_name: 'Love', id: 'love' },
-  { emoji: '\u{1F602}', emoji_name: 'Haha', id: 'haha' },
-  { emoji: '\u{1F62E}', emoji_name: 'Wow', id: 'wow' },
-  { emoji: '\u{1F622}', emoji_name: 'Sad', id: 'sad' },
-  { emoji: '\u{1F621}', emoji_name: 'Angry', id: 'angry' },
-];
-
-const ANCHOR_ID = 'centered-anchor';
+import { EMOJI_ITEMS } from './demoParams';
 
 function buildStyle(isDark: boolean): NativeReactionPopupStyle {
   return {
@@ -43,59 +30,27 @@ function buildStyle(isDark: boolean): NativeReactionPopupStyle {
   };
 }
 
-type SectionResult = { id: string; type: 'select' } | { type: 'plus' } | null;
-
-function toLabel(result: SectionResult): string {
-  if (!result) return 'No selection yet';
-  if (result.type === 'plus') return 'Plus tapped';
-  const item = EMOJI_ITEMS.find((i) => i.id === result.id);
-  return item ? `${item.emoji}  ${item.emoji_name}` : result.id;
-}
-
-interface CenteredDemoProps {
-  dark: boolean;
-}
-
-export function CenteredDemo({ dark }: CenteredDemoProps) {
-  const [result, setResult] = useState<SectionResult>(null);
-
-  const handlePress = useCallback(async () => {
-    const res = await EmojisPopupModule.show({
-      anchorId: ANCHOR_ID,
-      animation: {
-        emojiPopScale: 1.2,
-        itemStaggerMs: 30,
-        openDurationMs: 300,
-        trayInitialScale: 0.8,
-      },
-      centerOnScreen: true,
-      haptics: { onOpen: true, onSelect: true },
-      items: EMOJI_ITEMS,
-      style: buildStyle(dark),
-    });
-    if (res.type !== 'dismiss') {
-      setResult(res);
-    }
-  }, [dark]);
-
+export function CenteredDemo({ dark }: { dark: boolean }) {
   return (
     <DemoCard
       dark={dark}
-      description="Popup appears centered on the screen instead of anchored. Great for comment-level reactions."
-      resultLabel={toLabel(result)}
+      description="The popup is centered in the screen’s safe area. Great for comment-level reactions."
       title="Centered on Screen"
-    >
-      <EmojisPopup anchorId={ANCHOR_ID}>
-        <Pressable
-          onPress={handlePress}
-          style={({ pressed }) => [
-            sharedStyles.triggerButton,
-            { backgroundColor: '#7E80B6', opacity: pressed ? 0.85 : 1 },
-          ]}
-        >
-          <Text style={sharedStyles.triggerText}>{'\u{1F3AF}'}  Tap Me</Text>
-        </Pressable>
-      </EmojisPopup>
-    </DemoCard>
+      id="centered"
+      params={{
+        animation: {
+          emojiPopScale: 1.2,
+          itemStaggerMs: 30,
+          openDurationMs: 300,
+          trayInitialScale: 0.8,
+        },
+        centerOnScreen: true,
+        haptics: { onOpen: true, onSelect: true },
+        items: EMOJI_ITEMS,
+        style: buildStyle(dark),
+      }}
+      triggerColor="#7E80B6"
+      triggerLabel="🎯  Tap Me"
+    />
   );
 }

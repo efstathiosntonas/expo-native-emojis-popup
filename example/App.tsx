@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { SafeAreaView, ScrollView, StyleSheet, Text, useColorScheme } from 'react-native';
+import { ScrollView, StyleSheet, Text, useColorScheme } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CenteredDemo } from './components/CenteredDemo';
 import { ColorfulDemo } from './components/ColorfulDemo';
 import { DarkMinimalDemo } from './components/DarkMinimalDemo';
@@ -17,26 +18,28 @@ export default function App() {
   const textColor = dark ? '#FFFFFF' : '#000000';
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: bg }]}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={[styles.title, { color: textColor }]}>expo-native-emojis-popup</Text>
-        <Text style={[styles.subtitle, { color: subtitleColor }]}>
-          Native emoji reaction popup demos
-        </Text>
+    <SafeAreaProvider>
+      <SafeAreaView style={[styles.container, { backgroundColor: bg }]}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={[styles.title, { color: textColor }]}>expo-native-emojis-popup</Text>
+          <Text style={[styles.subtitle, { color: subtitleColor }]}>
+            Native emoji reaction popup demos
+          </Text>
 
-        <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />
+          <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />
 
-        <OverflowScrollDemo dark={dark} />
-        <DualModeDemo dark={dark} />
-        <FacebookStyleDemo dark={dark} />
-        <DarkMinimalDemo dark={dark} />
-        <ColorfulDemo dark={dark} />
-        <CenteredDemo dark={dark} />
-      </ScrollView>
-    </SafeAreaView>
+          <OverflowScrollDemo dark={dark} />
+          <DualModeDemo dark={dark} />
+          <FacebookStyleDemo dark={dark} />
+          <DarkMinimalDemo dark={dark} />
+          <ColorfulDemo dark={dark} />
+          <CenteredDemo dark={dark} />
+        </ScrollView>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
