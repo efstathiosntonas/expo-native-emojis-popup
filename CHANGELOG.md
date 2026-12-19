@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.1.5](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.4...v1.1.5) (2026-12-19)
+
+### Bug Fixes
+
+* Keep the hovered emoji and its label aligned with the finger as the tray moves or scrolls. Center the tray on both axes within the safe area when `centerOnScreen` is enabled. ([#14](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/14), [#15](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/15))
+* Prevent a dismissed popup from sending a stale event to a recycled list row or changing the next popup’s selection. ([#14](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/14), [#15](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/15))
+* On iOS, keep emoji previews visible during the entrance animation and avoid cancelling other touches on the same React Native surface. ([#10](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/10), [#11](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/11), [#12](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/12), [#14](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/14))
+* On Android, recognize stationary long presses and prevent duplicate gestures in nested wrappers. Back and Escape dismiss the tray before its containing modal. ([#15](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/15))
+* Preserve the native result or error from `show()` when `onOpen` or `onClose` throws or returns a rejected promise. Callback failures are logged separately. ([#13](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/13))
+
+### Example
+
+* Updated all six demos and added Android regression coverage for taps, long presses, drag selection, scrolling and dismissal. ([#16](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/16))
+
+### Upgrading
+
+Rebuild your iOS and Android apps to pick up the native fixes. Use nonblank IDs and match them exactly, including any surrounding whitespace.
+
 ## [1.1.4](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.3...v1.1.4) (2026-06-29)
 
 ### Bug Fixes
