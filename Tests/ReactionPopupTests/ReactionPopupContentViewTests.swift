@@ -14,18 +14,22 @@ final class ReactionPopupContentViewTests: XCTestCase {
       gap: Int = 0,
       width: CGFloat = 260,
       selectedId: String? = nil,
+      names: [Int: String] = [:],
+      style: [String: Any] = [:],
       onAction: @escaping (ReactionPopupContentView.Action) -> Void = { _ in }
     ) throws {
       var dictionary: [String: Any] = [
         "anchorId": "test",
-        "items": ids.enumerated().map { ["id": $0.element, "emoji": "👍", "emoji_name": "Item \($0.offset + 1)"] },
-        "style": ["gap": gap, "itemSize": 42, "hoverScale": 2, "hoverTranslationY": 14],
+        "items": ids.enumerated().map {
+          ["id": $0.element, "emoji": "👍", "emoji_name": names[$0.offset + 1] ?? "Item \($0.offset + 1)"]
+        },
+        "style": style.merging(["gap": gap, "itemSize": 42, "hoverScale": 2, "hoverTranslationY": 14]) { $1 },
         "animation": ["itemStaggerMs": 250],
         "plusEnabled": true
       ]
       dictionary["selectedId"] = selectedId
       let params = try ReactionPopupShowParams(dictionary: dictionary)
-      window = UIWindow()
+      window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
       view = ReactionPopupContentView(params: params, actionHandler: onAction)
       view.frame = CGRect(x: 0, y: 200, width: width, height: 62)
       window.addSubview(view)
@@ -38,7 +42,15 @@ final class ReactionPopupContentViewTests: XCTestCase {
     }
 
     func button(named name: String) throws -> UIButton {
-      try XCTUnwrap(scroll.subviews.first { $0.accessibilityIdentifier == name } as? UIButton)
+      try XCTUnwrap(scroll.subviews.first { $0.accessibilityLabel == name } as? UIButton)
+    }
+
+    func button(id: String) throws -> UIButton {
+      try XCTUnwrap(scroll.subviews.first { $0.accessibilityIdentifier == id } as? UIButton)
+    }
+
+    func plus() throws -> UIButton {
+      try button(named: "More reactions")
     }
 
     func hoverLabel() throws -> UIView {
@@ -308,5 +320,38 @@ final class ReactionPopupContentViewTests: XCTestCase {
     XCTAssertGreaterThan(next.layer.zPosition, first.layer.zPosition)
     tray.view.clearHover()
     XCTAssertEqual(next.layer.zPosition, first.layer.zPosition)
+  }
+
+
+  @MainActor
+  func testUnchangedBoundsSkipRelayoutAndPathsNeverAnimate() throws {
+    let tray = try Tray()
+    let mask = try XCTUnwrap(tray.view.subviews.first?.layer.mask as? CAShapeLayer)
+    let path = try XCTUnwrap(mask.path)
+    let button = try tray.item(2)
+    let center = button.center
+    button.center.x += 5
+    tray.view.setNeedsLayout()
+    tray.view.layoutIfNeeded()
+    XCTAssertEqual(button.center.x, center.x + 5)
+    button.center = center
+
+    UIView.animate(withDuration: 0.3) {
+      tray.view.bounds.size.width += 20
+      tray.view.layoutIfNeeded()
+    }
+    XCTAssertFalse(mask.path === path)
+    XCTAssertNil(mask.animationKeys())
+    XCTAssertNil(tray.view.layer.animation(forKey: "shadowPath"))
+  }
+
+
+  @MainActor
+  func testTraySizeComesOnlyFromPreferredContentSize() throws {
+    let tray = try Tray()
+    let none = UIView.noIntrinsicMetric
+    XCTAssertEqual(tray.view.intrinsicContentSize, CGSize(width: none, height: none))
+    XCTAssertEqual(tray.view.preferredContentSize(maxWidth: 200), CGSize(width: 200, height: 62))
+    XCTAssertEqual(tray.view.preferredContentSize(maxWidth: 1000), CGSize(width: 24 + 9 * 42, height: 62))
   }
 }

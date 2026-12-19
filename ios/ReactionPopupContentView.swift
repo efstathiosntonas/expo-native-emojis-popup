@@ -21,7 +21,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   private var orderedButtons: [ReactionPopupActionButton] = []
   private var hoveredButton: ReactionPopupActionButton?
   var hoveredAction: Action? { hoveredButton?.popupAction }
-  private let hoverLabel = ReactionPopupHoverLabel()
+  private let hoverLabel: ReactionPopupHoverLabel
+  private var laidOutSize: CGSize?
 
   private var hoverOverhang: CGFloat {
     params.style.hoverTranslationY + params.style.emojiFontSize * params.style.hoverScale / 2
@@ -38,6 +39,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   ) {
     self.params = params
     self.actionHandler = actionHandler
+    hoverLabel = ReactionPopupHoverLabel(style: params.style)
     super.init(frame: .zero)
 
     isOpaque = false
@@ -83,12 +85,10 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     fatalError("init(coder:) has not been implemented")
   }
 
-  override var intrinsicContentSize: CGSize {
-    preferredContentSize(maxWidth: nil)
-  }
-
   override func layoutSubviews() {
     super.layoutSubviews()
+    guard bounds.size != laidOutSize else { return }
+    laidOutSize = bounds.size
 
     scrollClipView.frame = bounds
     scrollView.frame = bounds
@@ -100,6 +100,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       width: bounds.width,
       height: bounds.height + hoverOverhang
     )
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     scrollMask.path = UIBezierPath(
       roundedRect: maskRect,
       byRoundingCorners: [.bottomLeft, .bottomRight],
@@ -108,6 +110,11 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
         height: params.style.borderRadius
       )
     ).cgPath
+    layer.shadowPath = UIBezierPath(
+      roundedRect: bounds,
+      cornerRadius: params.style.borderRadius
+    ).cgPath
+    CATransaction.commit()
 
     let totalWidth = fullContentWidth
     let contentWidth = max(totalWidth, bounds.width)
@@ -116,17 +123,13 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     let centeredOriginX = max(0, (contentWidth - totalWidth) / 2)
     var nextX = centeredOriginX + params.style.paddingHorizontal
     let y = params.style.paddingVertical
+    let size = params.style.itemSize
 
     for button in orderedButtons {
-      button.restingFrame = CGRect(x: nextX, y: y, width: params.style.itemSize, height: params.style.itemSize)
-      nextX += params.style.itemSize + params.style.gap
+      button.restingFrame = CGRect(x: nextX, y: y, width: size, height: size)
+      nextX += size + params.style.gap
     }
     positionHoverLabel()
-
-    layer.shadowPath = UIBezierPath(
-      roundedRect: bounds,
-      cornerRadius: params.style.borderRadius
-    ).cgPath
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -141,20 +144,13 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     guard let point = lastHoverWindowPoint else { return }
     let previous = hoveredButton
     _ = updateHover(at: point)
-    // A changed target already positioned its label. An unchanged one may
-    // have crossed the safe area while the finger stayed still.
+    // An unchanged target may have crossed the safe area while the finger stayed still.
     if previous === hoveredButton { positionHoverLabel() }
   }
 
-  func preferredContentSize(maxWidth: CGFloat?) -> CGSize {
-    let width = fullContentWidth
+  func preferredContentSize(maxWidth: CGFloat) -> CGSize {
     let height = (params.style.paddingVertical * 2) + params.style.itemSize
-
-    guard let maxWidth else {
-      return CGSize(width: width, height: height)
-    }
-
-    return CGSize(width: min(width, maxWidth), height: height)
+    return CGSize(width: min(fullContentWidth, maxWidth), height: height)
   }
 
   func prepareForPresentation(reduceMotion: Bool) {
@@ -202,10 +198,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
       }
 
-      // The stagger lives inside the group and the group keeps beginTime 0, so Core Animation
-      // starts it at the commit in the layer's own clock. An absolute CACurrentMediaTime() start
-      // lands in the past or the future when an ancestor layer's clock is shifted or the commit is
-      // late: the emoji then skips its entrance, or holds at its start offset and rises late.
+      // Offsets live inside a group with beginTime 0, so they run in the layer's clock from the commit.
       let animations: [CAAnimation] = [scale, lift, fade]
       for animation in animations {
         animation.beginTime = delay
@@ -378,8 +371,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       }
 
       if params.showLabels, case .select = button.popupAction, let name = button.accessibilityLabel {
-        hoverLabel.configure(text: name, style: params.style)
-        hoverLabel.sizeToFit()
+        hoverLabel.text = name
+        hoverLabel.fit()
       }
     }
 
@@ -413,8 +406,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       return
     }
 
-    // Keep the shrinking button between its neighbors and the active hover.
-    // A new hover replaces both animations without a stale completion callback.
+    // Keep the shrinking button between its neighbors and the hover, with no completion callback.
     let depth = CABasicAnimation(keyPath: "zPosition")
     depth.fromValue = 0.5
     depth.toValue = 0.5
@@ -528,13 +520,25 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
 private final class ReactionPopupHoverLabel: UIView {
   private let label = UILabel()
-  private var paddingH: CGFloat = 8
-  private var paddingV: CGFloat = 4
+  private let paddingH: CGFloat
+  private let paddingV: CGFloat
 
-  override init(frame: CGRect) {
-    super.init(frame: frame)
+  var text: String? {
+    get { label.text }
+    set { label.text = newValue }
+  }
+
+  init(style: ReactionPopupStyle) {
+    paddingH = style.hoverLabelPaddingHorizontal
+    paddingV = style.hoverLabelPaddingVertical
+    super.init(frame: .zero)
     isUserInteractionEnabled = false
     label.textAlignment = .center
+    label.textColor = style.hoverLabelColor
+    label.font = .systemFont(ofSize: style.hoverLabelFontSize, weight: .semibold)
+    backgroundColor = style.hoverLabelBackgroundColor
+    layer.cornerRadius = style.hoverLabelBorderRadius
+    clipsToBounds = true
     addSubview(label)
   }
 
@@ -543,22 +547,9 @@ private final class ReactionPopupHoverLabel: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  func configure(text: String, style: ReactionPopupStyle) {
-    label.text = text
-    label.textColor = style.hoverLabelColor
-    label.font = .systemFont(ofSize: style.hoverLabelFontSize, weight: .semibold)
-    backgroundColor = style.hoverLabelBackgroundColor
-    layer.cornerRadius = style.hoverLabelBorderRadius
-    clipsToBounds = true
-    paddingH = style.hoverLabelPaddingHorizontal
-    paddingV = style.hoverLabelPaddingVertical
-  }
-
-  override func sizeToFit() {
-    label.sizeToFit()
-    let height: CGFloat = label.intrinsicContentSize.height + paddingV * 2
-    let width: CGFloat = label.intrinsicContentSize.width + paddingH * 2
-    frame.size = CGSize(width: width, height: height)
+  func fit() {
+    let textSize = label.intrinsicContentSize
+    frame.size = CGSize(width: textSize.width + paddingH * 2, height: textSize.height + paddingV * 2)
     label.frame = bounds
   }
 }
