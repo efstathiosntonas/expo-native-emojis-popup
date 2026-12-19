@@ -354,4 +354,21 @@ final class ReactionPopupContentViewTests: XCTestCase {
     XCTAssertEqual(tray.view.preferredContentSize(maxWidth: 200), CGSize(width: 200, height: 62))
     XCTAssertEqual(tray.view.preferredContentSize(maxWidth: 1000), CGSize(width: 24 + 9 * 42, height: 62))
   }
+
+
+  @MainActor
+  func testEmojiTextContrastsWithTheTrayInEveryAppearance() throws {
+    func resolved(_ tray: Tray) throws -> [UIColor] {
+      let color = try XCTUnwrap(try tray.item(1).titleColor(for: .normal))
+      return [UIUserInterfaceStyle.light, .dark].map {
+        color.resolvedColor(with: UITraitCollection(userInterfaceStyle: $0))
+      }
+    }
+    for color in try resolved(Tray()) {
+      XCTAssertEqual(color, .white)
+    }
+    for color in try resolved(Tray(style: ["backgroundColor": "#F5F5F5"])) {
+      XCTAssertEqual(color, .black)
+    }
+  }
 }

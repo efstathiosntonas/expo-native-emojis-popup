@@ -184,4 +184,39 @@ final class ReactionPopupStyleTests: XCTestCase {
     }
     assertMessage("itemSize", 0, "style.itemSize must be positive")
   }
+
+  private func rgba(_ color: UIColor, _ style: UIUserInterfaceStyle) -> [CGFloat] {
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+      .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    return [red, green, blue, alpha]
+  }
+
+  func testDefaultPressedColorScalesTheSelectedAlpha() throws {
+    for options in [[:], ["itemSelectedBackgroundColor": "#11223344"]] as [[String: Any]] {
+      let style = try parse(["style": options]).style
+      for appearance in [UIUserInterfaceStyle.light, .dark] {
+        let selected = rgba(style.itemSelectedBackgroundColor, appearance)
+        let pressed = rgba(style.itemPressedBackgroundColor, appearance)
+        XCTAssertLessThan(selected[3], 0.5)
+        XCTAssertEqual(pressed[3], selected[3] * 0.8, accuracy: 0.001)
+        for channel in 0..<3 {
+          XCTAssertEqual(pressed[channel], selected[channel], accuracy: 0.001)
+        }
+        XCTAssertEqual(rgba(style.plusPressedBackgroundColor, appearance), pressed)
+      }
+    }
+  }
+
+  func testDefaultPlusColorsFollowItemsAndContrastWithTheTray() throws {
+    let dark = try parse([:]).style
+    let light = try parse(["style": ["backgroundColor": "#FFFFFF", "itemBackgroundColor": "#123456"]]).style
+    for appearance in [UIUserInterfaceStyle.light, .dark] {
+      XCTAssertEqual(rgba(dark.plusIconColor, appearance), [1, 1, 1, 0.7])
+      XCTAssertEqual(rgba(light.plusIconColor, appearance), [0, 0, 0, 0.7])
+      XCTAssertEqual(rgba(light.plusBackgroundColor, appearance), rgba(light.itemBackgroundColor, appearance))
+    }
+    let custom = try parse(["style": ["plusIconColor": "#FF0000"]]).style
+    XCTAssertEqual(rgba(custom.plusIconColor, .light), [1, 0, 0, 1])
+  }
 }

@@ -115,7 +115,7 @@ struct ReactionPopupStyle {
     itemBorderWidth = try number("itemBorderWidth") ?? 0
     itemSelectedBackgroundColor = try color("itemSelectedBackgroundColor") ?? UIColor.tertiarySystemFill
     itemPressedBackgroundColor = try color("itemPressedBackgroundColor")
-      ?? itemSelectedBackgroundColor.withAlphaComponent(0.8)
+      ?? itemSelectedBackgroundColor.emojisPopupScalingAlpha(by: 0.8)
     itemSize = try number("itemSize") ?? (emojiFontSize + 16)
     guard itemSize > 0 else {
       throw EmojisPopupError(.invalidParams, description: "style.itemSize must be positive")
@@ -123,7 +123,8 @@ struct ReactionPopupStyle {
     paddingHorizontal = try nonnegative("paddingHorizontal") ?? 12
     paddingVertical = try nonnegative("paddingVertical") ?? 10
     plusBackgroundColor = try color("plusBackgroundColor") ?? itemBackgroundColor
-    plusIconColor = try color("plusIconColor") ?? UIColor.secondaryLabel
+    plusIconColor = try color("plusIconColor")
+      ?? backgroundColor.emojisPopupContrastingColor.withAlphaComponent(0.7)
     plusPressedBackgroundColor = try color("plusPressedBackgroundColor") ?? itemPressedBackgroundColor
     shadowColor = try color("shadowColor") ?? UIColor.black
     shadowOffsetX = try number("shadowOffsetX") ?? 0
@@ -139,6 +140,8 @@ struct ReactionPopupStyle {
     hoverLabelPaddingHorizontal = try number("hoverLabelPaddingHorizontal") ?? 8
     hoverLabelPaddingVertical = try number("hoverLabelPaddingVertical") ?? 4
   }
+
+  var emojiTextColor: UIColor { backgroundColor.emojisPopupContrastingColor }
 }
 
 struct ReactionPopupAnimation {
@@ -348,6 +351,28 @@ private enum ReactionPopupParser {
       )
     }
     return color
+  }
+}
+
+extension UIColor {
+  func emojisPopupScalingAlpha(by factor: CGFloat) -> UIColor {
+    UIColor { traits in
+      let resolved = self.resolvedColor(with: traits)
+      return resolved.withAlphaComponent(resolved.cgColor.alpha * factor)
+    }
+  }
+
+  // Black or white, whichever contrasts more with the opaque colour.
+  var emojisPopupContrastingColor: UIColor {
+    UIColor { traits in
+      var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+      guard self.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+        return .white
+      }
+      func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+      let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+      return luminance > 0.179 ? .black : .white
+    }
   }
 }
 

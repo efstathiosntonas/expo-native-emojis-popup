@@ -475,7 +475,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       )
       button.setTitle(item.emoji, for: .normal)
       button.titleLabel?.font = .systemFont(ofSize: params.style.emojiFontSize)
-      button.setTitleColor(.label, for: .normal)
+      button.setTitleColor(params.style.emojiTextColor, for: .normal)
       button.isSelected = item.id == params.selectedId
       addButton(button, name: item.emojiName)
     }
