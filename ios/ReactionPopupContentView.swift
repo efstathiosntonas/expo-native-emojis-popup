@@ -2,24 +2,25 @@ import UIKit
 
 @MainActor
 final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
-  enum Action {
+  enum Action: Equatable {
     case select(String)
     case plus
   }
 
   // Hover replaces the entire entrance, including any pending fade, on this button only.
   private static let buttonAnimationKey = "reactionButton"
+  private static let maxAnimatedButtons = 16
+  private static let maxStaggerDelay: TimeInterval = 0.18
+  private static let dragVerticalTolerance: CGFloat = 12
 
   private let params: ReactionPopupShowParams
   private let scrollClipView = UIView()
   private let scrollMask = CAShapeLayer()
   private let scrollView = UIScrollView()
-  var actionHandler: (Action) -> Void
+  private let actionHandler: (Action) -> Void
   private var orderedButtons: [ReactionPopupActionButton] = []
   private var hoveredButton: ReactionPopupActionButton?
-  var hoveredItemId: String? { hoveredButton.flatMap { buttonIdMap[$0] } }
-  private var buttonIdMap: [ReactionPopupActionButton: String] = [:]
-  private var buttonNameMap: [ReactionPopupActionButton: String] = [:]
+  var hoveredAction: Action? { hoveredButton?.popupAction }
   private let hoverLabel = ReactionPopupHoverLabel()
 
   private var hoverOverhang: CGFloat {
@@ -150,12 +151,13 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   }
 
   func prepareForPresentation(reduceMotion: Bool) {
-    for button in orderedButtons {
-      button.alpha = reduceMotion ? 1 : 0
-      if !reduceMotion {
-        button.layer.setValue(0.88, forKeyPath: "transform.scale")
-        button.layer.setValue(8.0, forKeyPath: "transform.translation.y")
-      }
+    guard !reduceMotion else { return }
+    // Buttons outside the initial viewport start opaque and at rest for fast scrolling.
+    for button in orderedButtons.prefix(Self.maxAnimatedButtons) {
+      guard !button.restingFrame.intersection(scrollView.bounds).isEmpty else { continue }
+      button.alpha = 0
+      button.layer.setValue(0.88, forKeyPath: "transform.scale")
+      button.layer.setValue(8.0, forKeyPath: "transform.translation.y")
     }
   }
 
@@ -168,8 +170,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     let popScale = params.animation.emojiPopScale
 
     // A drag may have already revealed several buttons before the deferred entrance.
-    for (index, button) in orderedButtons.enumerated() where button.alpha == 0 {
-      let delay = params.animation.itemStagger * Double(index)
+    for (index, button) in orderedButtons.prefix(Self.maxAnimatedButtons).enumerated() where button.alpha == 0 {
+      let delay = min(Self.maxStaggerDelay, params.animation.itemStagger * Double(index))
 
       // One keyframe animation, so the 0.88 start is not hidden behind a second scale animation.
       let scale = CAKeyframeAnimation(keyPath: "transform.scale")
@@ -212,32 +214,58 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     }
   }
 
-  func updateHover(at windowPoint: CGPoint) -> String? {
+  func updateHover(at windowPoint: CGPoint) -> Action? {
     guard let window = self.window else {
-      stopAutoScroll()
-      setHoveredButton(nil)
+      clearHover()
       return nil
     }
 
     lastHoverWindowPoint = windowPoint
-    updateAutoScroll(for: windowPoint)
-
     let localPoint = scrollView.convert(windowPoint, from: window)
+    let viewport = scrollView.bounds
+    // A horizontal overshoot can scroll the row without selecting a clipped button.
+    updateAutoScroll(at: localPoint, in: viewport)
+    setHoveredButton(hitButton(at: localPoint, in: viewport))
+    return hoveredAction
+  }
 
-    let hitButton = orderedButtons.first { button in
-      button.restingFrame.insetBy(dx: -4, dy: -4).contains(localPoint)
+  private func hitButton(at point: CGPoint, in viewport: CGRect) -> ReactionPopupActionButton? {
+    guard viewport.insetBy(dx: 0, dy: -Self.dragVerticalTolerance).contains(point) else {
+      return nil
     }
-    if let hitButton {
-      setHoveredButton(hitButton)
-    } else {
-      let selfPoint = convert(windowPoint, from: window)
-      let trayArea = bounds.insetBy(dx: -12, dy: -12)
-      if !trayArea.contains(selfPoint) {
-        setHoveredButton(nil)
+
+    let tolerance: CGFloat = 4
+    var closest: ReactionPopupActionButton?
+    var closestDistance = CGFloat.infinity
+    for button in orderedButtons {
+      let frame = button.restingFrame
+      if frame.minX > point.x + tolerance { break }
+      let visible = frame.intersection(viewport)
+      guard !visible.isEmpty else { continue }
+      if visible.contains(point) { return button }
+      guard visible.insetBy(dx: -tolerance, dy: -tolerance).contains(point) else { continue }
+      let distance = abs(button.center.x - point.x)
+      if distance < closestDistance {
+        closest = button
+        closestDistance = distance
       }
     }
+    if let closest { return closest }
+    // Keep an existing preview across padding or gaps only while it is visible.
+    guard let hoveredButton, !hoveredButton.restingFrame.intersection(viewport).isEmpty else { return nil }
+    return hoveredButton
+  }
 
-    return hoveredItemId
+  func disableActions() {
+    clearHover()
+    for button in orderedButtons {
+      button.isEnabled = false
+    }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil { clearHover() }
   }
 
   func clearHover() {
@@ -246,27 +274,19 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     setHoveredButton(nil)
   }
 
-  private func updateAutoScroll(for windowPoint: CGPoint) {
-    guard let window = self.window else {
-      stopAutoScroll()
-      return
-    }
-
-    let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
-    guard maxOffsetX > 0 else {
-      stopAutoScroll()
-      return
-    }
-
-    let viewportWidth = bounds.width
+  private func updateAutoScroll(at point: CGPoint, in viewport: CGRect) {
+    let viewportWidth = viewport.width
+    let maxOffsetX = scrollView.contentSize.width - viewportWidth
     let edgeZone = min(params.style.itemSize, viewportWidth / 3)
-    guard edgeZone > 0 else {
+    guard maxOffsetX > 0, edgeZone > 0,
+          point.y >= viewport.minY - Self.dragVerticalTolerance,
+          point.y < viewport.maxY + Self.dragVerticalTolerance else {
       stopAutoScroll()
       return
     }
 
-    let pointX = convert(windowPoint, from: window).x
-    let offsetX = scrollView.contentOffset.x
+    let pointX = point.x - viewport.minX
+    let offsetX = viewport.minX
     var velocity: CGFloat = 0
 
     if pointX < edgeZone, offsetX > 0 {
@@ -343,7 +363,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       hoverHaptic.selectionChanged()
       hoverHaptic.prepare()
 
-      if params.showLabels, let name = buttonNameMap[button] {
+      if params.showLabels, case .select = button.popupAction, let name = button.accessibilityLabel {
         hoverLabel.configure(text: name, style: params.style)
         hoverLabel.sizeToFit()
       }
@@ -392,7 +412,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   }
 
   private func positionHoverLabel() {
-    guard params.showLabels, let button = hoveredButton, hoveredItemId != "__plus__" else {
+    guard params.showLabels, let button = hoveredButton, case .select = button.popupAction else {
       setHoverLabelVisible(false)
       return
     }
@@ -439,9 +459,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   private func buildButtons() {
     for item in params.items {
       let button = ReactionPopupActionButton(
-        normalBackgroundColor: item.id == params.selectedId
-          ? params.style.itemSelectedBackgroundColor
-          : params.style.itemBackgroundColor,
+        popupAction: .select(item.id),
+        normalBackgroundColor: params.style.itemBackgroundColor,
         pressedBackgroundColor: params.style.itemPressedBackgroundColor,
         selectedBackgroundColor: params.style.itemSelectedBackgroundColor,
         borderColor: params.style.itemBorderColor,
@@ -452,16 +471,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       button.titleLabel?.font = .systemFont(ofSize: params.style.emojiFontSize)
       button.setTitleColor(.label, for: .normal)
       button.isSelected = item.id == params.selectedId
-      button.accessibilityLabel = item.emojiName
-      button.accessibilityIdentifier = item.emojiName
-      button.accessibilityTraits = button.isSelected ? [.button, .selected] : [.button]
-      button.addAction(UIAction { [weak self] _ in
-        self?.actionHandler(.select(item.id))
-      }, for: .touchUpInside)
-      scrollView.addSubview(button)
-      orderedButtons.append(button)
-      buttonIdMap[button] = item.id
-      buttonNameMap[button] = item.emojiName
+      addButton(button, name: item.emojiName)
     }
 
     guard params.plusEnabled else {
@@ -469,6 +479,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     }
 
     let plusButton = ReactionPopupActionButton(
+      popupAction: .plus,
       normalBackgroundColor: params.style.plusBackgroundColor,
       pressedBackgroundColor: params.style.plusPressedBackgroundColor,
       selectedBackgroundColor: params.style.plusBackgroundColor,
@@ -485,15 +496,19 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     )
     plusButton.setImage(plusImage, for: .normal)
     plusButton.tintColor = params.style.plusIconColor
-    plusButton.accessibilityLabel = params.plusAccessibilityLabel
-    plusButton.accessibilityIdentifier = params.plusAccessibilityLabel
-    plusButton.accessibilityTraits = [.button]
-    plusButton.addAction(UIAction { [weak self] _ in
-      self?.actionHandler(.plus)
+    addButton(plusButton, name: params.plusAccessibilityLabel)
+  }
+
+  private func addButton(_ button: ReactionPopupActionButton, name: String) {
+    button.accessibilityLabel = name
+    button.accessibilityIdentifier = name
+    button.accessibilityTraits = button.isSelected ? [.button, .selected] : [.button]
+    button.addAction(UIAction { [weak self, weak button] _ in
+      guard let button, button.isEnabled else { return }
+      self?.actionHandler(button.popupAction)
     }, for: .touchUpInside)
-    scrollView.addSubview(plusButton)
-    orderedButtons.append(plusButton)
-    buttonIdMap[plusButton] = "__plus__"
+    scrollView.addSubview(button)
+    orderedButtons.append(button)
   }
 }
 
@@ -535,6 +550,8 @@ private final class ReactionPopupHoverLabel: UIView {
 }
 
 private final class ReactionPopupActionButton: UIButton {
+  let popupAction: ReactionPopupContentView.Action
+
   // UIView.frame is undefined during a nonidentity transform. Drag targets stay at rest.
   var restingFrame: CGRect {
     get {
@@ -554,6 +571,7 @@ private final class ReactionPopupActionButton: UIButton {
   private let selectedBackgroundColor: UIColor
 
   init(
+    popupAction: ReactionPopupContentView.Action,
     normalBackgroundColor: UIColor,
     pressedBackgroundColor: UIColor,
     selectedBackgroundColor: UIColor,
@@ -561,6 +579,7 @@ private final class ReactionPopupActionButton: UIButton {
     borderWidth: CGFloat,
     cornerRadius: CGFloat
   ) {
+    self.popupAction = popupAction
     self.normalBackgroundColor = normalBackgroundColor
     self.pressedBackgroundColor = pressedBackgroundColor
     self.selectedBackgroundColor = selectedBackgroundColor

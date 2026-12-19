@@ -13,8 +13,7 @@ let package = Package(
       path: "ios",
       exclude: [
         "ExpoNativeEmojisPopup.podspec", "EmojisPopupWrapperModule.swift",
-        "ExpoNativeEmojisPopupModule.swift", "ReactionPopupAnchorView.swift",
-        "ReactionPopupOverlayPresenter.swift"
+        "ExpoNativeEmojisPopupModule.swift"
       ]
     ),
     .testTarget(
