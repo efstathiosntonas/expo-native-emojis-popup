@@ -9,6 +9,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -107,6 +111,25 @@ class ReactionPopupPresenterTest {
     onViewDidUpdateProps()
   }
 
+  private fun sibling(id: String, options: Map<String, Any?>? = config + ("anchorId" to id)) =
+    EmojisPopupWrapper(anchor.context, anchor.appContext).apply {
+      anchorId = id
+      if (options != null) enableDrag(options)
+      (anchor.parent as ViewGroup).addView(this, 120, 80)
+      idle()
+    }
+
+  private fun showError(options: ReactionPopupShowParams = params): String {
+    val failed = show(options)
+    assertTrue(failed.isCompleted)
+    return assertThrows(EmojisPopupException::class.java) { runBlocking { failed.await() } }.code
+  }
+
+  private fun refreshInsets() {
+    root.requestApplyInsets()
+    idle()
+  }
+
   private fun idle(ms: Long = 500) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
 
   private fun overlays(host: ViewGroup = root) =
@@ -119,10 +142,23 @@ class ReactionPopupPresenterTest {
     CoroutineScope(Dispatchers.Main.immediate).async { presenter.show({ activity }, options) }
       .also { idle() }
 
-  private fun touch(target: View, action: Int, down: Long, time: Long = SystemClock.uptimeMillis()) {
-    val event = MotionEvent.obtain(down, time, action, 10f, 10f, 0)
+  private fun touch(
+    target: View,
+    action: Int,
+    down: Long,
+    time: Long = SystemClock.uptimeMillis(),
+    x: Float = 10f,
+    pointerId: Int = 0,
+    handled: Boolean = true,
+  ) {
+    val event = MotionEvent.obtain(
+      down, time, action, 1,
+      arrayOf(MotionEvent.PointerProperties().apply { id = pointerId; toolType = MotionEvent.TOOL_TYPE_FINGER }),
+      arrayOf(MotionEvent.PointerCoords().apply { this.x = x; y = 10f }),
+      0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+    )
     try {
-      assertTrue(target.dispatchTouchEvent(event))
+      assertEquals(handled, target.dispatchTouchEvent(event))
     } finally {
       event.recycle()
     }
@@ -590,7 +626,6 @@ class ReactionPopupPresenterTest {
     anchor.translationY = 120f
     val token = drag(params.copy(preferredPlacement = ReactionPopupPlacement.BELOW))
     val overlay = overlays().single()
-    val positioner = checkNotNull(overlay.positioner)
     val tray = overlay.contentView
     val label = tray.getChildAt(1)
     val origin = IntArray(2)
@@ -608,12 +643,12 @@ class ReactionPopupPresenterTest {
     Mockito.mockStatic(ViewCompat::class.java, Mockito.CALLS_REAL_METHODS).use { compat ->
       compat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }.thenReturn(insets)
       compat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(tray) }.thenReturn(insets)
-      positioner.onPreDraw()
+      refreshInsets()
       assertEquals(oldTop, tray.top)
       assertEquals(selected, tray.hoveredAction)
       assertEquals(0f, label.alpha, 0f)
     }
-    positioner.onPreDraw()
+    refreshInsets()
     assertEquals(oldTop, tray.top)
     assertEquals(1f, label.alpha, 0f)
   }
@@ -703,5 +738,193 @@ class ReactionPopupPresenterTest {
     } finally {
       dialog.dismiss()
     }
+  }
+
+  @Test fun aFocusedTextFieldKeepsFocusWhileEscapeStillDismisses() {
+    val input = EditText(activity)
+    (anchor.parent as ViewGroup).addView(input, 200, 60)
+    idle()
+    assertTrue(input.requestFocus())
+    val pending = show()
+    assertTrue(input.isFocused)
+    val callback = checkNotNull(activity.window.callback)
+    assertNotSame(activity, callback)
+    callback.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+    callback.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+    idle()
+    assertEquals(mapOf("type" to "dismiss"), runBlocking { pending.await() })
+    assertTrue(input.isFocused)
+    assertSame(activity, activity.window.callback)
+    val next = show()
+    activity.onBackPressedDispatcher.onBackPressed()
+    idle()
+    assertTrue(next.isCompleted)
+    assertTrue(input.isFocused)
+    assertFalse(activity.isFinishing)
+  }
+
+  @Test fun trayIsModalForTalkBackAndReturnsFocusToTheAnchor() {
+    val manager = activity.getSystemService(AccessibilityManager::class.java)
+    shadowOf(manager).setEnabled(true)
+    shadowOf(manager).setTouchExplorationEnabled(true)
+    // Robolectric leaves the window GONE, which clears accessibility focus on every traversal.
+    root.parent.javaClass.getMethod("dispatchAppVisibility", Boolean::class.java).invoke(root.parent, true)
+    val row = Button(activity).apply { text = "Row" }
+    anchor.addView(row, 100, 60)
+    val behind = (0 until root.childCount).map(root::getChildAt)
+    behind.first().importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    val before = behind.map { it.importantForAccessibility }
+    idle()
+    val pending = show()
+    idle()
+    val overlay = overlays().single()
+    assertEquals("Reactions", ViewCompat.getAccessibilityPaneTitle(overlay))
+    assertTrue(behind.all { it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS })
+    assertFalse(row.isImportantForAccessibility)
+    val like = checkNotNull(overlay.contentView.findViewWithText("Like"))
+    assertTrue(like.createAccessibilityNodeInfo().isAccessibilityFocused)
+    activity.onBackPressedDispatcher.onBackPressed()
+    idle()
+    assertTrue(pending.isCompleted)
+    assertEquals(before, behind.map { it.importantForAccessibility })
+    assertTrue(row.createAccessibilityNodeInfo().isAccessibilityFocused)
+  }
+
+  private fun View.findViewWithText(label: String): View? {
+    val found = ArrayList<View>()
+    findViewsWithText(found, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+    return found.firstOrNull()
+  }
+
+  @Test fun aSecondFingerOnAnotherRowRefusesBothHolds() {
+    val other = sibling("other")
+    val down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    idle(100)
+    touch(other, MotionEvent.ACTION_DOWN, down, pointerId = 1)
+    idle()
+    assertTrue(overlays().isEmpty())
+    touch(anchor, MotionEvent.ACTION_UP, down, pointerId = 0)
+    touch(other, MotionEvent.ACTION_UP, down, pointerId = 1)
+    assertTrue(events.isEmpty())
+    val next = SystemClock.uptimeMillis()
+    touch(other, MotionEvent.ACTION_DOWN, next)
+    idle()
+    assertEquals(1, overlays().size)
+  }
+
+  @Test fun aSecondRowHoldsFromItsOwnLandingOnceTheFirstFingerLifts() {
+    val other = sibling("other")
+    val down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    idle(100)
+    touch(other, MotionEvent.ACTION_DOWN, down, pointerId = 1)
+    idle(100)
+    touch(anchor, MotionEvent.ACTION_UP, down)
+    assertEquals(listOf("onTap"), events)
+    idle(249)
+    assertTrue(overlays().isEmpty())
+    idle(1)
+    assertEquals(1, overlays().size)
+  }
+
+  @Test fun holdAndTapTolerateTwentyDpOfDrift() {
+    var down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    touch(anchor, MotionEvent.ACTION_MOVE, down, x = 28f)
+    idle()
+    assertEquals(1, overlays().size)
+    touch(anchor, MotionEvent.ACTION_UP, down, x = 28f)
+    activity.onBackPressedDispatcher.onBackPressed()
+    idle()
+    assertEquals(listOf("onDragDismiss"), events)
+    down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    touch(anchor, MotionEvent.ACTION_MOVE, down, x = 28f)
+    touch(anchor, MotionEvent.ACTION_UP, down, x = 28f)
+    assertEquals(listOf("onDragDismiss", "onTap"), events)
+    down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    touch(anchor, MotionEvent.ACTION_MOVE, down, x = 31f)
+    idle()
+    touch(anchor, MotionEvent.ACTION_UP, down, x = 31f, handled = false)
+    assertTrue(overlays().isEmpty())
+    assertEquals(listOf("onDragDismiss", "onTap"), events)
+  }
+
+  @Test fun aZeroSizeWrapperIsMeasuredByItsChildren() {
+    (anchor.parent as ViewGroup).clipChildren = false
+    val wrapper = sibling("zero", options = null)
+    wrapper.layoutParams = FrameLayout.LayoutParams(0, 0)
+    wrapper.addView(View(activity), 100, 60)
+    idle()
+    assertEquals(0, wrapper.width)
+    val pending = show(params.copy(anchorId = "zero"))
+    assertFalse(pending.isCompleted)
+    assertEquals(1, overlays().size)
+  }
+
+  @Test fun aTransparentAnchorCannotOpenButAnOpenTraySurvivesAFade() {
+    anchor.alpha = 0f
+    assertEquals("ANCHOR_NOT_MEASURABLE", showError())
+    touch(anchor, MotionEvent.ACTION_DOWN, SystemClock.uptimeMillis())
+    idle()
+    assertTrue(overlays().isEmpty())
+    touch(anchor, MotionEvent.ACTION_CANCEL, SystemClock.uptimeMillis())
+    anchor.alpha = 1f
+    val parent = anchor.parent as View
+    parent.alpha = 0.005f
+    assertEquals("ANCHOR_NOT_MEASURABLE", showError())
+    parent.alpha = 1f
+    val pending = show()
+    anchor.alpha = 0f
+    idle()
+    assertFalse(pending.isCompleted)
+    assertEquals(1, overlays().size)
+  }
+
+  @Test fun showPrefersAVisibleCopyOfADuplicatedAnchor() {
+    sibling("row", options = null).visibility = View.INVISIBLE
+    idle()
+    val pending = show()
+    assertFalse(pending.isCompleted)
+    assertEquals(1, overlays().size)
+  }
+
+  @Test fun aBelowTrayStaysAboveTheKeyboard() {
+    anchor.translationY = 560f
+    val keyboard = 300
+    val insets = WindowInsetsCompat.Builder()
+      .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard))
+      .build()
+    Mockito.mockStatic(ViewCompat::class.java, Mockito.CALLS_REAL_METHODS).use { compat ->
+      compat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }.thenReturn(insets)
+      drag(params.copy(preferredPlacement = ReactionPopupPlacement.BELOW))
+      val tray = overlays().single().contentView
+      val origin = IntArray(2)
+      tray.getLocationInWindow(origin)
+      assertTrue(origin[1] + tray.height <= root.height - keyboard)
+    }
+  }
+
+  @Test fun unchangedInsetsAreNotQueriedAgainEachFrame() {
+    drag()
+    val positioner = checkNotNull(overlays().single().positioner)
+    Mockito.mockStatic(ViewCompat::class.java, Mockito.CALLS_REAL_METHODS).use { compat ->
+      repeat(3) { positioner.onPreDraw() }
+      compat.verify({ ViewCompat.getRootWindowInsets(root) }, Mockito.never())
+    }
+  }
+
+  @Test fun removingTheAnchorClosesTheTrayButReparentingDoesNot() {
+    val parent = anchor.parent as ViewGroup
+    val pending = show()
+    parent.removeView(anchor)
+    parent.addView(anchor, 120, 80)
+    idle()
+    assertFalse(pending.isCompleted)
+    parent.removeView(anchor)
+    idle()
+    assertEquals(mapOf("type" to "dismiss"), runBlocking { pending.await() })
   }
 }
