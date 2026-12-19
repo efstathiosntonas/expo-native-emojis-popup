@@ -286,7 +286,7 @@ The result is a discriminated union:
 | anchorId | `string` | required | ID of the anchor view to position the popup relative to |
 | animation | `NativeReactionPopupAnimation` | -- | Animation timing configuration |
 | centerOnScreen | `boolean` | `false` | Center popup on screen instead of anchoring |
-| dismissOnBackdropPress | `boolean` | `true` | Dismiss when tapping outside the popup |
+| dismissOnBackdropPress | `boolean` | `true` | Dismiss when tapping outside the popup. Android Back, the Escape key and the VoiceOver escape gesture always dismiss |
 | dismissOnDragOut | `boolean` | `false` | Dismiss when drag is released outside the popup (by default the popup stays open and converts to tap mode) |
 | edgePadding | `number` | `12` | Minimum distance from screen edges |
 | haptics | `NativeReactionPopupHaptics` | all `false` | Haptic feedback on open (`onOpen`), select (`onSelect`), plus (`onPlus`), and each time a drag moves onto another item (`onHover`) |
