@@ -7,6 +7,9 @@ final class ReactionPopupContentView: UIView {
     case plus
   }
 
+  // Entrance and hover replace each other on each button, independently of its fade.
+  private static let buttonTransformKey = "reactionTransform"
+
   private let params: ReactionPopupShowParams
   private let scrollClipView = UIView()
   private let scrollMask = CAShapeLayer()
@@ -168,6 +171,11 @@ final class ReactionPopupContentView: UIView {
         button.alpha = 1
       }
 
+      // A drag can start or move on to another button before the deferred entrance runs.
+      guard button !== hoveredButton, button.layer.animation(forKey: Self.buttonTransformKey) == nil else {
+        continue
+      }
+
       // One keyframe animation, so the 0.88 start is not hidden behind a second scale animation.
       let scale = CAKeyframeAnimation(keyPath: "transform.scale")
       scale.values = [0.88, popScale, 1.0]
@@ -196,10 +204,8 @@ final class ReactionPopupContentView: UIView {
       entrance.animations = [scale, lift]
       entrance.duration = delay + duration
 
-      button.layer.setValue(1.0, forKeyPath: "transform.scale")
-      button.layer.setValue(0.0, forKeyPath: "transform.translation.y")
-
-      button.layer.add(entrance, forKey: "entrance")
+      button.layer.transform = CATransform3DIdentity
+      button.layer.add(entrance, forKey: Self.buttonTransformKey)
     }
   }
 
@@ -340,51 +346,38 @@ final class ReactionPopupContentView: UIView {
     }
 
     if let previous {
-      animateLayerProperty(previous.layer, keyPath: "transform.scale", to: 1.0)
-      animateLayerProperty(previous.layer, keyPath: "transform.translation.y", to: 0)
+      animateHover(previous, hovered: false)
     }
 
     if let button {
-      let scale = params.style.hoverScale
-      let transY = -params.style.hoverTranslationY
-      animateLayerProperty(button.layer, keyPath: "transform.scale", to: scale, stiffness: 600, damping: 28)
-      animateLayerProperty(button.layer, keyPath: "transform.translation.y", to: transY, stiffness: 600, damping: 28)
+      animateHover(button, hovered: true)
     }
 
     updateHoverLabel(for: button)
   }
 
-  private func animateLayerProperty(
-    _ layer: CALayer,
-    keyPath: String,
-    to value: CGFloat,
-    stiffness: CGFloat = 800,
-    damping: CGFloat = 40
-  ) {
-    let animKey = "\(ObjectIdentifier(layer).hashValue)-\(keyPath)"
-
-    layer.removeAnimation(forKey: animKey)
-
-    layer.setValue(value, forKeyPath: keyPath)
+  private func animateHover(_ button: ReactionPopupActionButton, hovered: Bool) {
+    let layer = button.layer
+    let scale = hovered ? params.style.hoverScale : 1
+    let translationY = hovered ? -params.style.hoverTranslationY : 0
+    let target = CATransform3DScale(CATransform3DMakeTranslation(0, translationY, 0), scale, scale, 1)
 
     if UIAccessibility.isReduceMotionEnabled {
+      layer.transform = target
+      layer.removeAnimation(forKey: Self.buttonTransformKey)
       return
     }
 
-    let fromValue = (layer.presentation() ?? layer).value(forKeyPath: keyPath) as? CGFloat ?? 0
+    let from = (layer.presentation() ?? layer).transform
+    layer.transform = target
 
-    let spring = CASpringAnimation(keyPath: keyPath)
-    spring.fromValue = fromValue
-    spring.toValue = value
-    spring.mass = 1.0
-    spring.stiffness = stiffness
-    spring.damping = damping
-    spring.initialVelocity = 0
+    let spring = CASpringAnimation(keyPath: "transform")
+    spring.fromValue = NSValue(caTransform3D: from)
+    spring.toValue = NSValue(caTransform3D: target)
+    spring.stiffness = hovered ? 600 : 800
+    spring.damping = hovered ? 28 : 40
     spring.duration = spring.settlingDuration
-    spring.fillMode = .forwards
-    spring.isRemovedOnCompletion = true
-
-    layer.add(spring, forKey: animKey)
+    layer.add(spring, forKey: Self.buttonTransformKey)
   }
 
   private func updateHoverLabel(for button: ReactionPopupActionButton?) {
