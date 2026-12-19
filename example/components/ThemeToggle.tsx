@@ -11,11 +11,15 @@ export function ThemeToggle({ dark, onToggle }: ThemeToggleProps) {
 
   return (
     <Pressable
+      accessibilityLabel="Dark mode"
+      accessibilityRole="switch"
+      accessibilityState={{ checked: dark }}
       onPress={onToggle}
       style={({ pressed }) => [
         styles.themeToggle,
         { backgroundColor: dark ? '#2C2C2E' : '#E5E5EA', opacity: pressed ? 0.7 : 1 },
       ]}
+      testID="theme-toggle"
     >
       <Text style={[styles.themeToggleText, { color: textColor }]}>
         {dark ? '\u{1F31C}  Dark Mode' : '\u{1F31E}  Light Mode'}
