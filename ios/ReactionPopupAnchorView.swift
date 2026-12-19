@@ -82,22 +82,19 @@ class ReactionPopupAnchorView: ExpoView {
   private var registeredAnchorId: String?
   private var dragSession: UUID?
 
-  // Expo can deliver these before anchorId in the same update. Apply them
-  // after binding the row so cancellation always belongs to the right owner.
-  enum GestureProp {
-    case mode(String)
-    case params([String: Any]?)
-  }
-  var pendingGestureProps: [GestureProp] = []
+  // Expo can set these before anchorId; apply the final values once per update.
+  var pendingGestureMode: String?
+  var pendingDragParams: [String: Any]??
 
   func applyGestureProps() {
-    for prop in pendingGestureProps {
-      switch prop {
-      case .mode(let mode): gestureMode = mode
-      case .params(let params): updateDragParams(params)
-      }
+    if let params = pendingDragParams {
+      updateDragParams(params)
     }
-    pendingGestureProps.removeAll(keepingCapacity: true)
+    if let mode = pendingGestureMode {
+      gestureMode = mode
+    }
+    pendingDragParams = nil
+    pendingGestureMode = nil
   }
 
   func updateDragParams(_ params: [String: Any]?) {

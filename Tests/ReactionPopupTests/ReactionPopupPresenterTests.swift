@@ -206,13 +206,15 @@ final class ReactionPopupPresenterTests: XCTestCase {
       let f = Fixture()
       defer { f.close() }
       let anchor = f.anchor
-      anchor.pendingGestureProps = [.mode("longPressDrag"), .params(f.dictionary())]
+      anchor.pendingGestureMode = "longPressDrag"
+      anchor.pendingDragParams = .some(f.dictionary())
       anchor.applyGestureProps()
       anchor.beginDrag(with: try f.params(), touch: nil)
       let overlay = try f.overlay()
       var dismissals = 0
       anchor.onDragDismiss.onEventSent = { _ in dismissals += 1 }
-      anchor.pendingGestureProps = [.params(nil), .mode("none")]
+      anchor.pendingDragParams = .some(nil)
+      anchor.pendingGestureMode = "none"
       if rebind { anchor.anchorId = "second" }
       anchor.applyGestureProps()
       overlay.removeFromSuperview()
