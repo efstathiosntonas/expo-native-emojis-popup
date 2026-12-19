@@ -33,6 +33,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   private var autoScrollVelocity: CGFloat = 0
   private var lastHoverWindowPoint: CGPoint?
 
+  static let plusAccessibilityIdentifier = "emojis-popup-plus"
+
   init(
     params: ReactionPopupShowParams,
     actionHandler: @escaping (Action) -> Void
@@ -477,7 +479,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       button.titleLabel?.font = .systemFont(ofSize: params.style.emojiFontSize)
       button.setTitleColor(params.style.emojiTextColor, for: .normal)
       button.isSelected = item.id == params.selectedId
-      addButton(button, name: item.emojiName)
+      addButton(button, label: item.emojiName, identifier: item.id)
     }
 
     guard params.plusEnabled else {
@@ -502,12 +504,12 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     )
     plusButton.setImage(plusImage, for: .normal)
     plusButton.tintColor = params.style.plusIconColor
-    addButton(plusButton, name: params.plusAccessibilityLabel)
+    addButton(plusButton, label: params.plusAccessibilityLabel, identifier: Self.plusAccessibilityIdentifier)
   }
 
-  private func addButton(_ button: ReactionPopupActionButton, name: String) {
-    button.accessibilityLabel = name
-    button.accessibilityIdentifier = name
+  private func addButton(_ button: ReactionPopupActionButton, label: String, identifier: String) {
+    button.accessibilityLabel = label
+    button.accessibilityIdentifier = identifier
     button.accessibilityTraits = button.isSelected ? [.button, .selected] : [.button]
     button.addAction(UIAction { [weak self, weak button] _ in
       guard let button, button.isEnabled else { return }

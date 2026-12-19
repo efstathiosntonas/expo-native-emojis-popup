@@ -371,4 +371,14 @@ final class ReactionPopupContentViewTests: XCTestCase {
       XCTAssertEqual(color, .black)
     }
   }
+
+
+  @MainActor
+  func testIdentifiersUseItemIDsAndAStablePlusID() throws {
+    let tray = try Tray(ids: ["like", "More reactions"])
+    XCTAssertEqual(try tray.item(1).accessibilityIdentifier, "like")
+    XCTAssertEqual(try tray.item(2).accessibilityIdentifier, "More reactions")
+    XCTAssertEqual(try tray.plus().accessibilityIdentifier, "emojis-popup-plus")
+    XCTAssertEqual(try tray.plus().accessibilityLabel, "More reactions")
+  }
 }
