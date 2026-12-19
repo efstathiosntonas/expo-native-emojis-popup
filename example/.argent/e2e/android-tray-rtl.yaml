@@ -1,0 +1,106 @@
+version: 3
+requires:
+  platform: android
+steps:
+  # An RTL per-app locale flips the window direction; force_rtl alone does not (see PR 19).
+  - script:
+      path: ../scripts/android-app-locale.mjs
+      env:
+        APP_LOCALES: ar
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: overflow-scroll-trigger
+  - assert:
+      visible:
+        text:
+          equals: No selection yet
+        id: overflow-scroll-result
+  # Mirrored row: the first item, Like, sits under a hold at the right edge.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.5
+          y: 0.386
+        - type: Move
+          x: 0.5
+          y: 0.385
+          delayMs: 700
+        - type: Move
+          x: 0.7
+          y: 0.34
+          delayMs: 70
+        - type: Move
+          x: 0.9
+          y: 0.318
+          delayMs: 90
+        - type: Move
+          x: 0.9
+          y: 0.318
+          delayMs: 1300
+        - type: Up
+          x: 0.9
+          y: 0.318
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          matches: Like \(drag\)$
+        id: overflow-scroll-result
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Holding at the left edge auto-scrolls toward the end of the RTL row.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.5
+          y: 0.386
+        - type: Move
+          x: 0.5
+          y: 0.385
+          delayMs: 700
+        - type: Move
+          x: 0.3
+          y: 0.34
+          delayMs: 70
+        - type: Move
+          x: 0.07
+          y: 0.3
+          delayMs: 90
+        - type: Move
+          x: 0.07
+          y: 0.3
+          delayMs: 1300
+        - type: Up
+          x: 0.07
+          y: 0.3
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          equals: Plus tapped (drag)
+        id: overflow-scroll-result
+  - scroll-to:
+      target:
+        id: android-tray-rendering-trigger
+      direction: down
+  - tap:
+      id: android-tray-rendering-trigger
+  - await:
+      visible:
+        text:
+          equals: Check mark with a long label
+  - tap:
+      text:
+        equals: Check mark with a long label
+  - await:
+      visible:
+        text:
+          matches: Check mark with a long label \(tap\)$
+        id: android-tray-rendering-result
+shutdown:
+  - script:
+      path: ../scripts/android-app-locale.mjs
+      env:
+        APP_LOCALES: ""
