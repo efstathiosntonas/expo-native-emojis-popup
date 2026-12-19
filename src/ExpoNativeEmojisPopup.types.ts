@@ -135,9 +135,17 @@ export type DragDismissEvent = {
   nativeEvent: Record<string, never>;
 };
 
-/** Fired when the user taps (press shorter than the long-press threshold)
- *  while gestureMode="longPressDrag". Use this to open the modal popup
- *  imperatively without relying on Pressable's onPress timing. */
+/** A press shorter than the long-press threshold in longPressDrag mode. */
 export type TapEvent = {
   nativeEvent: Record<string, never>;
+};
+
+/** Native rejected dragParams, so long-press stays off until they are valid. */
+export type DragParamsErrorEvent = {
+  nativeEvent: { code: NativeReactionPopupErrorCode; message: string };
+};
+
+/** The wrapper sets anchorId to its own prop, so it may be omitted here. */
+export type EmojisPopupDragParams = Omit<ShowReactionPopupParams, 'anchorId' | 'onOpen' | 'onClose'> & {
+  anchorId?: string;
 };

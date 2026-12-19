@@ -40,12 +40,18 @@ class EmojisPopupWrapper(
     var mode: String = "none"
     var params: ReactionPopupShowParams? = null
       private set
+    var error: EmojisPopupException? = null
+    private var source: Map<String, Any?>? = null
 
     fun updateDragParams(value: Map<String, Any?>?) {
+      if (value != null && value == source) return
+      source = value
+      error = null
       params = value?.let {
         try {
           ReactionPopupShowParams.fromMap(it)
-        } catch (_: EmojisPopupException) {
+        } catch (failure: EmojisPopupException) {
+          error = failure
           null
         }
       }
@@ -69,6 +75,10 @@ class EmojisPopupWrapper(
   // Expo iterates the changed props in map order. Wait for the new anchor ID before
   // revoking options so a dismissal cannot reach a recycled row's new listener.
   internal fun onViewDidUpdateProps() {
+    gestureProps.error?.let {
+      gestureProps.error = null
+      onDragParamsError(mapOf("code" to it.code, "message" to (it.message ?: it.code)))
+    }
     val optionsRemoved = gestureProps.params == null && (press?.params != null || dragToken != null)
     if (gestureMode != DRAG_MODE || optionsRemoved) {
       retirePendingPress()
@@ -80,6 +90,7 @@ class EmojisPopupWrapper(
   private val onDragPlus by EventDispatcher()
   private val onDragDismiss by EventDispatcher()
   private val onTap by EventDispatcher()
+  private val onDragParamsError by EventDispatcher()
 
   private class Press(down: MotionEvent, var params: ReactionPopupShowParams?) {
     val startX = down.rawX

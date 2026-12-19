@@ -9,6 +9,7 @@ public class EmojisPopupWrapperModule: Module {
         "onDragSelect",
         "onDragPlus",
         "onDragDismiss",
+        "onDragParamsError",
         "onTap"
       ])
 
