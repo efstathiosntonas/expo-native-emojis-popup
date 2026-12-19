@@ -20,7 +20,6 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 
@@ -492,9 +491,7 @@ class ReactionPopupLayout(
     val top = glyphTop - hoverLabelView.measuredHeight - dp(4f)
     if (params.hideLabelsInSafeArea) {
       getLocationInWindow(location)
-      val safeTop = ViewCompat.getRootWindowInsets(this)
-        ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        ?.top ?: 0
+      val safeTop = ViewCompat.getRootWindowInsets(this)?.popupSafeArea()?.top ?: 0
       if (location[1] + top * scaleY < safeTop) return false
     }
 

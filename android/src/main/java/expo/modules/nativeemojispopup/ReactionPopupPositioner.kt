@@ -5,11 +5,20 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.widget.FrameLayout
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 private const val MIN_VISIBLE_ALPHA = 0.01f
+
+/** The area the tray and its labels must stay inside: bars, cutout and keyboard. */
+internal fun WindowInsetsCompat.popupSafeArea(): Insets =
+  getInsets(
+    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+      WindowInsetsCompat.Type.ime(),
+  )
 
 private fun View.isTransparent(): Boolean =
   generateSequence(this) { it.parent as? View }.any { it.alpha < MIN_VISIBLE_ALPHA }
@@ -59,6 +68,8 @@ internal class ReactionPopupPositioner(
   private val lastFrame = Rect()
   private val lastBounds = Rect()
   private var lastSafeTop = 0
+  private var rootInsets: WindowInsets? = null
+  private var safeArea = Insets.NONE
 
   init {
     update()
@@ -76,18 +87,26 @@ internal class ReactionPopupPositioner(
     return true
   }
 
+  // The window reuses its insets object until they change, so compare by identity.
+  private fun currentSafeArea(): Insets {
+    val raw = host.rootWindowInsets
+    if (raw == null || raw !== rootInsets) {
+      rootInsets = raw
+      safeArea = ViewCompat.getRootWindowInsets(host)?.popupSafeArea() ?: Insets.NONE
+    }
+    return safeArea
+  }
+
   private fun update() {
-    val insets = ViewCompat.getRootWindowInsets(host)?.getInsets(
-      WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-    )
-    val safeTop = insets?.top ?: 0
+    val insets = currentSafeArea()
+    val safeTop = insets.top
     val safeTopChanged = safeTop != lastSafeTop
     lastSafeTop = safeTop
     bounds.set(
-      maxOf(host.paddingLeft, insets?.left ?: 0),
+      maxOf(host.paddingLeft, insets.left),
       maxOf(host.paddingTop, safeTop),
-      host.width - maxOf(host.paddingRight, insets?.right ?: 0),
-      host.height - maxOf(host.paddingBottom, insets?.bottom ?: 0),
+      host.width - maxOf(host.paddingRight, insets.right),
+      host.height - maxOf(host.paddingBottom, insets.bottom),
     )
     val padding = host.dp(params.edgePadding)
     if (padding < 0 || padding > minOf(bounds.width(), bounds.height()) / 2) invalidSize()
