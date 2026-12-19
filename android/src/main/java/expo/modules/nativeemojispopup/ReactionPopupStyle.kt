@@ -56,6 +56,7 @@ data class ReactionPopupItemPayload(
 }
 
 data class ReactionPopupHaptics(
+  val onHover: Boolean = false,
   val onOpen: Boolean = false,
   val onPlus: Boolean = false,
   val onSelect: Boolean = false,
@@ -65,6 +66,7 @@ data class ReactionPopupHaptics(
 
     fun fromMap(map: Map<String, Any?>?): ReactionPopupHaptics =
       if (map == null) defaults else ReactionPopupHaptics(
+        onHover = boolParam(map, "onHover", defaults.onHover),
         onOpen = boolParam(map, "onOpen", defaults.onOpen),
         onPlus = boolParam(map, "onPlus", defaults.onPlus),
         onSelect = boolParam(map, "onSelect", defaults.onSelect),

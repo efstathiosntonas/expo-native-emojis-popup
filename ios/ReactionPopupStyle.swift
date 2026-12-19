@@ -36,11 +36,13 @@ struct ReactionPopupItemPayload {
 }
 
 struct ReactionPopupHaptics {
+  let onHover: Bool
   let onOpen: Bool
   let onPlus: Bool
   let onSelect: Bool
 
   init(dictionary: [String: Any]?) throws {
+    onHover = try ReactionPopupParser.bool(dictionary?["onHover"], key: "haptics.onHover") ?? false
     onOpen = try ReactionPopupParser.bool(dictionary?["onOpen"], key: "haptics.onOpen") ?? false
     onPlus = try ReactionPopupParser.bool(dictionary?["onPlus"], key: "haptics.onPlus") ?? false
     onSelect = try ReactionPopupParser.bool(dictionary?["onSelect"], key: "haptics.onSelect") ?? false

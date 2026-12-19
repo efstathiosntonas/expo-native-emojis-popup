@@ -8,6 +8,8 @@ export type NativeReactionPopupItem = {
 export type NativeReactionPopupPlacement = 'above' | 'below' | 'auto';
 
 export type NativeReactionPopupHaptics = {
+  /** Tick each time a drag moves onto another item. Defaults to false. */
+  onHover?: boolean;
   onOpen?: boolean;
   onPlus?: boolean;
   onSelect?: boolean;
