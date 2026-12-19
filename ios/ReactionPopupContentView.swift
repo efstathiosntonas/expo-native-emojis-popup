@@ -374,7 +374,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
       if params.showLabels, case .select = button.popupAction, let name = button.accessibilityLabel {
         hoverLabel.text = name
-        hoverLabel.fit()
+        hoverLabel.fit(maxWidth: hoverLabelArea()?.width ?? .greatestFiniteMagnitude)
       }
     }
 
@@ -444,8 +444,21 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       }
     }
 
-    hoverLabel.center = CGPoint(x: buttonCenter.x, y: labelCenterY)
+    var labelCenterX = buttonCenter.x
+    if let area = hoverLabelArea() {
+      let halfWidth = hoverLabel.bounds.width / 2
+      labelCenterX = max(area.minX + halfWidth, min(labelCenterX, area.maxX - halfWidth))
+    }
+    hoverLabel.center = CGPoint(x: labelCenterX, y: labelCenterY)
     setHoverLabelVisible(true)
+  }
+
+  // The padded horizontal safe area, in this view's coordinates.
+  private func hoverLabelArea() -> CGRect? {
+    guard let window else { return nil }
+    let safe = window.bounds.inset(by: window.safeAreaInsets).insetBy(dx: params.edgePadding, dy: 0)
+    guard safe.width > 0 else { return nil }
+    return convert(safe, from: window)
   }
 
   private func setHoverLabelVisible(_ visible: Bool) {
@@ -536,6 +549,7 @@ private final class ReactionPopupHoverLabel: UIView {
     super.init(frame: .zero)
     isUserInteractionEnabled = false
     label.textAlignment = .center
+    label.lineBreakMode = .byTruncatingTail
     label.textColor = style.hoverLabelColor
     label.font = .systemFont(ofSize: style.hoverLabelFontSize, weight: .semibold)
     backgroundColor = style.hoverLabelBackgroundColor
@@ -549,10 +563,11 @@ private final class ReactionPopupHoverLabel: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  func fit() {
+  func fit(maxWidth: CGFloat) {
     let textSize = label.intrinsicContentSize
-    frame.size = CGSize(width: textSize.width + paddingH * 2, height: textSize.height + paddingV * 2)
-    label.frame = bounds
+    let width = max(0, min(textSize.width + paddingH * 2, maxWidth))
+    frame.size = CGSize(width: width, height: textSize.height + paddingV * 2)
+    label.frame = bounds.insetBy(dx: paddingH, dy: 0)
   }
 }
 

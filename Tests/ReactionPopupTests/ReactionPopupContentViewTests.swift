@@ -381,4 +381,24 @@ final class ReactionPopupContentViewTests: XCTestCase {
     XCTAssertEqual(try tray.plus().accessibilityIdentifier, "emojis-popup-plus")
     XCTAssertEqual(try tray.plus().accessibilityLabel, "More reactions")
   }
+
+
+  @MainActor
+  func testHoverLabelStaysInsidePaddedSafeAreaAndCapsItsWidth() throws {
+    let long = "Smiling Face With Open Mouth And Tightly Closed Eyes"
+    let tray = try Tray(names: [1: long, 6: long + " " + long + " " + long])
+    let label = try tray.hoverLabel()
+    let text = try XCTUnwrap(label.subviews.first as? UILabel)
+    for number in [1, 6] {
+      _ = tray.hover(try tray.button(id: String(number)))
+      let frame = label.convert(label.bounds, to: tray.window)
+      XCTAssertEqual(label.alpha, 1)
+      XCTAssertGreaterThanOrEqual(frame.minX, 12 - 0.01, "item \(number)")
+      XCTAssertLessThanOrEqual(frame.maxX, 390 - 12 + 0.01, "item \(number)")
+      XCTAssertGreaterThan(frame.width, 200)
+    }
+    XCTAssertEqual(label.bounds.width, 366, accuracy: 0.01)
+    XCTAssertEqual(text.lineBreakMode, .byTruncatingTail)
+    XCTAssertLessThanOrEqual(text.frame.maxX, label.bounds.width)
+  }
 }
