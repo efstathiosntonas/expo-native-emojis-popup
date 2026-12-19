@@ -204,9 +204,7 @@ final class ReactionPopupContentView: UIView {
       entrance.animations = [scale, lift]
       entrance.duration = delay + duration
 
-      button.layer.setValue(1.0, forKeyPath: "transform.scale")
-      button.layer.setValue(0.0, forKeyPath: "transform.translation.y")
-
+      button.layer.transform = CATransform3DIdentity
       button.layer.add(entrance, forKey: Self.buttonTransformKey)
     }
   }
@@ -360,16 +358,18 @@ final class ReactionPopupContentView: UIView {
 
   private func animateHover(_ button: ReactionPopupActionButton, hovered: Bool) {
     let layer = button.layer
-    let from = (layer.presentation() ?? layer).transform
     let scale = hovered ? params.style.hoverScale : 1
     let translationY = hovered ? -params.style.hoverTranslationY : 0
     let target = CATransform3DScale(CATransform3DMakeTranslation(0, translationY, 0), scale, scale, 1)
-    layer.transform = target
 
     if UIAccessibility.isReduceMotionEnabled {
+      layer.transform = target
       layer.removeAnimation(forKey: Self.buttonTransformKey)
       return
     }
+
+    let from = (layer.presentation() ?? layer).transform
+    layer.transform = target
 
     let spring = CASpringAnimation(keyPath: "transform")
     spring.fromValue = NSValue(caTransform3D: from)
