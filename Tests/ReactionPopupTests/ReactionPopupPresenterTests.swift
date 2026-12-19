@@ -239,8 +239,11 @@ final class ReactionPopupPresenterTests: XCTestCase {
     let overlay = try f.overlay()
     XCTAssertEqual(overlay.params.items.first?.id, "one")
     XCTAssertFalse(overlay.isDragging)
+    XCTAssertTrue(overlay.acceptsTaps)
+    XCTAssertEqual(overlay.trayView.isUserInteractionEnabled, overlay.hasOpened)
     f.presenter.dismiss()
     XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertFalse(overlay.acceptsTaps)
     XCTAssertTrue(settled.isEmpty)
     overlay.removeFromSuperview()
     XCTAssertEqual(settled, ["dismiss"])
@@ -474,11 +477,14 @@ final class ReactionPopupPresenterTests: XCTestCase {
     try f.presenter.show(params: params) { results.append($0["type"] as? String ?? "") }
     let overlay = try f.overlay()
     XCTAssertFalse(overlay.isDragging)
+    XCTAssertTrue(overlay.acceptsTaps)
+    XCTAssertFalse(overlay.hasOpened)
     XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
     let group = try XCTUnwrap(f.button().layer.animation(forKey: "reactionButton") as? CAAnimationGroup)
     XCTAssertEqual(try XCTUnwrap(group.animations?.first?.beginTime), 0.07, accuracy: 0.001)
 
     try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.hasOpened)
     XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
     XCTAssertTrue(results.isEmpty)
   }

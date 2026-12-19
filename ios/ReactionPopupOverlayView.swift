@@ -9,7 +9,7 @@ final class ReactionPopupOverlayView: UIView {
   private let onHostLost: () -> Void
   private let onEscape: () -> Void
   private(set) var isDragging = true
-  private var hasOpened = false
+  private(set) var hasOpened = false
   private(set) var isClosing = false
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
   private var hostObserver: CFRunLoopObserver?
@@ -140,9 +140,12 @@ final class ReactionPopupOverlayView: UIView {
     updateBackdrop()
   }
 
+  // Tap mode that is live now or turns on when the open animation completes.
+  var acceptsTaps: Bool { !isDragging && !isClosing }
+
   // Taps wait for the open animation, as on Android; a drag hovers by window point instead.
   private func updateBackdrop() {
-    guard hasOpened, !isDragging, !isClosing else { return }
+    guard hasOpened, acceptsTaps else { return }
     trayView.isUserInteractionEnabled = true
     backdropButton.isUserInteractionEnabled = params.dismissOnBackdropPress
     backdropButton.isAccessibilityElement = params.dismissOnBackdropPress
