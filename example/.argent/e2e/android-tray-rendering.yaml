@@ -1,0 +1,88 @@
+version: 3
+requires:
+  platform: android
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: overflow-scroll-trigger
+  - assert:
+      visible:
+        text:
+          equals: No selection yet
+        id: overflow-scroll-result
+  # Holding at the right edge for 1.3 s must auto-scroll the 24 items to the plus button.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.5
+          y: 0.386
+        - type: Move
+          x: 0.5
+          y: 0.385
+          delayMs: 700
+        - type: Move
+          x: 0.7
+          y: 0.34
+          delayMs: 70
+        - type: Move
+          x: 0.93
+          y: 0.3
+          delayMs: 90
+        - type: Move
+          x: 0.93
+          y: 0.3
+          delayMs: 1300
+        - type: Up
+          x: 0.93
+          y: 0.3
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          equals: Plus tapped (drag)
+        id: overflow-scroll-result
+  # The default tray must show text-style glyphs and keep their cells tappable.
+  - scroll-to:
+      target:
+        id: tray-rendering-trigger
+      direction: down
+  - tap:
+      id: tray-rendering-trigger
+  - await:
+      visible:
+        text:
+          equals: Check mark with a long label
+  - tap:
+      text:
+        equals: Check mark with a long label
+  - await:
+      visible:
+        text:
+          matches: Check mark with a long label \(tap\)$
+        id: tray-rendering-result
+  # Only the backdrop fades now; it must still dismiss on tap and on Back.
+  - tap:
+      id: tray-rendering-trigger
+  - await: { visible: { text: { equals: Check mark with a long label } } }
+  - await: { exists: { text: Dismiss reactions } }
+  - tap:
+      x: 0.5
+      y: 0.2
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { hidden: { text: { equals: Check mark with a long label } } }
+  - tap:
+      id: tray-rendering-trigger
+  - await: { visible: { text: { equals: Check mark with a long label } } }
+  - await: { exists: { text: Dismiss reactions } }
+  - tool: button
+    args:
+      button: back
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { hidden: { text: { equals: Check mark with a long label } } }
+  - assert:
+      visible:
+        id: tray-rendering-result
+        text:
+          matches: Check mark with a long label \(tap\)$

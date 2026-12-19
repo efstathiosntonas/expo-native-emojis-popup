@@ -11,6 +11,7 @@ import { JsContractDemo } from './components/JsContractDemo';
 import { OverflowScrollDemo } from './components/OverflowScrollDemo';
 import { ThemeToggle } from './components/ThemeToggle';
 import { TrayRenderingDemo } from './components/TrayRenderingDemo';
+import { AndroidTrayRenderingDemo } from './components/AndroidTrayRenderingDemo';
 
 export default function App() {
   const systemScheme = useColorScheme();
@@ -44,6 +45,7 @@ export default function App() {
           <JsContractDemo dark={dark} />
           <InputDemo dark={dark} />
           <TrayRenderingDemo dark={dark} />
+          <AndroidTrayRenderingDemo dark={dark} />
         </ScrollView>
       </SafeAreaView>
     </SafeAreaProvider>

@@ -1,0 +1,29 @@
+version: 3
+requires:
+  platform: android
+steps:
+  # Tray text is sized in dp, so the largest system text size must not clip the emoji cells.
+  - system-settings:
+      textSize: accessibility-extra-extra-extra-large
+  - launch: expo.modules.nativeemojispopup.example
+  - scroll-to:
+      target:
+        id: overflow-scroll-trigger
+      direction: down
+  - tap:
+      id: overflow-scroll-trigger
+  - await:
+      visible:
+        text:
+          equals: Like
+  - tap:
+      text:
+        equals: Like
+  - await:
+      visible:
+        text:
+          matches: Like \(tap\)$
+        id: overflow-scroll-result
+shutdown:
+  - system-settings:
+      textSize: large
