@@ -46,10 +46,10 @@ steps:
   # The default tray must show text-style glyphs and keep their cells tappable.
   - scroll-to:
       target:
-        id: tray-rendering-trigger
+        id: android-tray-rendering-trigger
       direction: down
   - tap:
-      id: tray-rendering-trigger
+      id: android-tray-rendering-trigger
   - await:
       visible:
         text:
@@ -61,10 +61,10 @@ steps:
       visible:
         text:
           matches: Check mark with a long label \(tap\)$
-        id: tray-rendering-result
+        id: android-tray-rendering-result
   # Only the backdrop fades now; it must still dismiss on tap and on Back.
   - tap:
-      id: tray-rendering-trigger
+      id: android-tray-rendering-trigger
   - await: { visible: { text: { equals: Check mark with a long label } } }
   - await: { exists: { text: Dismiss reactions } }
   - tap:
@@ -73,7 +73,7 @@ steps:
   - await: { hidden: { text: Dismiss reactions } }
   - await: { hidden: { text: { equals: Check mark with a long label } } }
   - tap:
-      id: tray-rendering-trigger
+      id: android-tray-rendering-trigger
   - await: { visible: { text: { equals: Check mark with a long label } } }
   - await: { exists: { text: Dismiss reactions } }
   - tool: button
@@ -83,6 +83,6 @@ steps:
   - await: { hidden: { text: { equals: Check mark with a long label } } }
   - assert:
       visible:
-        id: tray-rendering-result
+        id: android-tray-rendering-result
         text:
           matches: Check mark with a long label \(tap\)$

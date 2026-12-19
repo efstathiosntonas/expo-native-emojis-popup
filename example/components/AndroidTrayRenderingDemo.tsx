@@ -18,8 +18,8 @@ export function AndroidTrayRenderingDemo({ dark }: { dark: boolean }) {
     <DemoCard
       dark={dark}
       description="Library default style with text glyphs and a long first label near the screen edge."
-      title="Default Tray Rendering"
-      id="tray-rendering"
+      title="Android Default Tray Rendering"
+      id="android-tray-rendering"
       mode="both"
       params={{ items: ITEMS, plusEnabled: true, preferredPlacement: 'above', showLabels: true }}
       triggerColor="#475569"
