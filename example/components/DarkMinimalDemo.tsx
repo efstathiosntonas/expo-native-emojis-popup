@@ -1,20 +1,7 @@
-import React, { useCallback, useState } from 'react';
-import { Pressable, Text } from 'react-native';
-import { EmojisPopup, EmojisPopupModule } from 'expo-native-emojis-popup';
-import type { NativeReactionPopupItem, NativeReactionPopupStyle } from 'expo-native-emojis-popup';
+import React from 'react';
+import type { NativeReactionPopupStyle } from 'expo-native-emojis-popup';
 import { DemoCard } from './DemoCard';
-import { sharedStyles } from './sharedStyles';
-
-const EMOJI_ITEMS: NativeReactionPopupItem[] = [
-  { emoji: '\u{1F44D}', emoji_name: 'Like', id: 'like' },
-  { emoji: '\u2764\uFE0F', emoji_name: 'Love', id: 'love' },
-  { emoji: '\u{1F602}', emoji_name: 'Haha', id: 'haha' },
-  { emoji: '\u{1F62E}', emoji_name: 'Wow', id: 'wow' },
-  { emoji: '\u{1F622}', emoji_name: 'Sad', id: 'sad' },
-  { emoji: '\u{1F621}', emoji_name: 'Angry', id: 'angry' },
-];
-
-const ANCHOR_ID = 'dark-anchor';
+import { EMOJI_ITEMS } from './demoParams';
 
 function buildStyle(isDark: boolean): NativeReactionPopupStyle {
   return {
@@ -43,59 +30,27 @@ function buildStyle(isDark: boolean): NativeReactionPopupStyle {
   };
 }
 
-type SectionResult = { id: string; type: 'select' } | { type: 'plus' } | null;
-
-function toLabel(result: SectionResult): string {
-  if (!result) return 'No selection yet';
-  if (result.type === 'plus') return 'Plus tapped';
-  const item = EMOJI_ITEMS.find((i) => i.id === result.id);
-  return item ? `${item.emoji}  ${item.emoji_name}` : result.id;
-}
-
-interface DarkMinimalDemoProps {
-  dark: boolean;
-}
-
-export function DarkMinimalDemo({ dark }: DarkMinimalDemoProps) {
-  const [result, setResult] = useState<SectionResult>(null);
-
-  const handlePress = useCallback(async () => {
-    const res = await EmojisPopupModule.show({
-      anchorId: ANCHOR_ID,
-      animation: {
-        emojiPopScale: 1.05,
-        itemStaggerMs: 20,
-        openDurationMs: 220,
-        trayInitialScale: 0.9,
-      },
-      haptics: { onOpen: true, onSelect: true },
-      items: EMOJI_ITEMS,
-      preferredPlacement: 'above',
-      style: buildStyle(dark),
-    });
-    if (res.type !== 'dismiss') {
-      setResult(res);
-    }
-  }, [dark]);
-
+export function DarkMinimalDemo({ dark }: { dark: boolean }) {
   return (
     <DemoCard
       dark={dark}
       description="Sleek dark tray, smaller emojis, subtle shadow. No plus button. Standard tap trigger."
-      resultLabel={toLabel(result)}
       title="Dark Minimal"
-    >
-      <EmojisPopup anchorId={ANCHOR_ID}>
-        <Pressable
-          onPress={handlePress}
-          style={({ pressed }) => [
-            sharedStyles.triggerButton,
-            { backgroundColor: '#1F1F1F', opacity: pressed ? 0.85 : 1 },
-          ]}
-        >
-          <Text style={sharedStyles.triggerText}>{'\u{1F5A4}'}  Tap Me</Text>
-        </Pressable>
-      </EmojisPopup>
-    </DemoCard>
+      id="dark"
+      params={{
+        animation: {
+          emojiPopScale: 1.05,
+          itemStaggerMs: 20,
+          openDurationMs: 220,
+          trayInitialScale: 0.9,
+        },
+        haptics: { onOpen: true, onSelect: true },
+        items: EMOJI_ITEMS,
+        preferredPlacement: 'above',
+        style: buildStyle(dark),
+      }}
+      triggerColor="#1F1F1F"
+      triggerLabel="🖤  Tap Me"
+    />
   );
 }
