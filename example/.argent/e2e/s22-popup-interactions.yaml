@@ -190,6 +190,10 @@ steps:
       id: colorful-trigger
   - tap:
       text: Add custom reaction
+  - await:
+      visible:
+        id: colorful-result
+        text: { equals: Plus tapped }
   - assert:
       visible:
         id: colorful-result
@@ -202,6 +206,14 @@ steps:
       id: centered-trigger
   - tap:
       text: Angry
+  - scroll-to:
+      target:
+        id: centered-result
+      direction: down
+  - await:
+      visible:
+        id: centered-result
+        text: { equals: 😡  Angry }
   - assert:
       visible:
         id: centered-result

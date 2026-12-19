@@ -173,7 +173,7 @@ steps:
         text:
           equals: "A: Wow"
         id: chat-result
-  # Fingers on two rows refuse both holds. Last, because the injected second finger stays down.
+  # Fingers on two rows refuse both holds.
   - tool: gesture-custom
     args:
       events:
@@ -201,3 +201,6 @@ steps:
         text:
           equals: "A: Wow"
         id: chat-result
+shutdown:
+  - script:
+      path: ../scripts/release-injected-pointers.mjs
