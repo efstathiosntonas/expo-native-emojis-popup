@@ -101,6 +101,40 @@ class ReactionPopupStyleTest {
     assertInvalid("style", mapOf("itemSize" to 0))
   }
 
+  @Test fun derivedColorDefaultsFollowTheTrayAndItemColorsLikeIos() {
+    val dark = parse().style
+    assertEquals(ReactionPopupStyle(), dark)
+    assertEquals(ReactionPopupStyle(), ReactionPopupStyle.fromMap(null))
+    assertEquals(Color.argb(36, 255, 255, 255), dark.itemSelectedBackgroundColor)
+    assertEquals(Color.argb(28, 255, 255, 255), dark.itemPressedBackgroundColor)
+    assertEquals(Color.TRANSPARENT, dark.plusBackgroundColor)
+    assertEquals(dark.itemPressedBackgroundColor, dark.plusPressedBackgroundColor)
+    assertEquals(Color.parseColor("#AFAFAF"), dark.plusIconColor)
+
+    val light = parse("style" to mapOf("backgroundColor" to "#FFFFFF")).style
+    assertEquals(ReactionPopupStyle(backgroundColor = Color.WHITE), light)
+    assertEquals(Color.argb(36, 0, 0, 0), light.itemSelectedBackgroundColor)
+    assertEquals(Color.argb(28, 0, 0, 0), light.itemPressedBackgroundColor)
+    assertEquals(Color.argb(153, 60, 60, 67), light.plusIconColor)
+
+    val chips = parse(
+      "style" to mapOf("itemBackgroundColor" to "#FFFFFF", "itemSelectedBackgroundColor" to "#00000050"),
+    ).style
+    assertEquals(Color.WHITE, chips.plusBackgroundColor)
+    assertEquals(Color.argb(64, 0, 0, 0), chips.itemPressedBackgroundColor)
+    assertEquals(chips.itemPressedBackgroundColor, chips.plusPressedBackgroundColor)
+
+    val explicit = parse("style" to mapOf("plusBackgroundColor" to "#112233", "plusPressedBackgroundColor" to "#445566")).style
+    assertEquals(Color.rgb(0x11, 0x22, 0x33), explicit.plusBackgroundColor)
+    assertEquals(Color.rgb(0x44, 0x55, 0x66), explicit.plusPressedBackgroundColor)
+  }
+
+  @Test fun errorCodesUseTheirEnumNames() {
+    for (code in EmojisPopupErrorCode.entries) {
+      assertEquals(code.name, EmojisPopupException(code, "message").code)
+    }
+  }
+
   @Test fun hexColorsRequireCompleteRgbOrRgbaValues() {
     for (value in listOf("#12GG00", "##123", "12#3456", "+12345", "#ab cd0", "#12345", "#12345678x")) {
       assertInvalid("style", mapOf("backgroundColor" to value))

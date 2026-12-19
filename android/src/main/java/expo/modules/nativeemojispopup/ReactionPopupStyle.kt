@@ -1,23 +1,41 @@
 package expo.modules.nativeemojispopup
 
 import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 import expo.modules.kotlin.exception.CodedException
 
 private const val DEFAULT_POP_SCALE = 1.12f
 private fun defaultItemSize(emojiFontSize: Float) = emojiFontSize + 16f
 
-enum class EmojisPopupErrorCode(val value: String) {
-  ANCHOR_NOT_FOUND("ANCHOR_NOT_FOUND"),
-  ANCHOR_NOT_MEASURABLE("ANCHOR_NOT_MEASURABLE"),
-  EMPTY_ITEMS("EMPTY_ITEMS"),
-  INVALID_PARAMS("INVALID_PARAMS"),
-  PRESENTATION_FAILED("PRESENTATION_FAILED"),
+internal fun isLightColor(color: Int): Boolean {
+  val opaque = ColorUtils.setAlphaComponent(color, 255)
+  return ColorUtils.calculateContrast(Color.BLACK, opaque) > ColorUtils.calculateContrast(Color.WHITE, opaque)
+}
+
+internal fun contrastingTextColor(background: Int): Int =
+  if (isLightColor(background)) Color.BLACK else Color.WHITE
+
+private fun defaultSelectedBackground(trayColor: Int) =
+  ColorUtils.setAlphaComponent(contrastingTextColor(trayColor), 36)
+
+private fun defaultPressedBackground(selectedColor: Int) =
+  ColorUtils.setAlphaComponent(selectedColor, (Color.alpha(selectedColor) * 0.8f).toInt())
+
+private fun defaultPlusIconColor(trayColor: Int) =
+  if (isLightColor(trayColor)) Color.argb(153, 60, 60, 67) else Color.parseColor("#AFAFAF")
+
+enum class EmojisPopupErrorCode {
+  ANCHOR_NOT_FOUND,
+  ANCHOR_NOT_MEASURABLE,
+  EMPTY_ITEMS,
+  INVALID_PARAMS,
+  PRESENTATION_FAILED,
 }
 
 class EmojisPopupException(
   errorCode: EmojisPopupErrorCode,
   message: String,
-) : CodedException(errorCode.value, message, null)
+) : CodedException(errorCode.name, message, null)
 
 enum class ReactionPopupPlacement {
   ABOVE,
@@ -110,14 +128,14 @@ data class ReactionPopupStyle(
   val itemBorderColor: Int = Color.TRANSPARENT,
   val itemBorderRadius: Float = 20f,
   val itemBorderWidth: Float = 0f,
-  val itemPressedBackgroundColor: Int = Color.argb(31, 255, 255, 255),
-  val itemSelectedBackgroundColor: Int = Color.argb(36, 255, 255, 255),
+  val itemSelectedBackgroundColor: Int = defaultSelectedBackground(backgroundColor),
+  val itemPressedBackgroundColor: Int = defaultPressedBackground(itemSelectedBackgroundColor),
   val itemSize: Float = defaultItemSize(emojiFontSize),
   val paddingHorizontal: Float = 12f,
   val paddingVertical: Float = 10f,
-  val plusBackgroundColor: Int = Color.argb(20, 255, 255, 255),
-  val plusIconColor: Int = Color.parseColor("#AFAFAF"),
-  val plusPressedBackgroundColor: Int = Color.argb(41, 255, 255, 255),
+  val plusBackgroundColor: Int = itemBackgroundColor,
+  val plusIconColor: Int = defaultPlusIconColor(backgroundColor),
+  val plusPressedBackgroundColor: Int = itemPressedBackgroundColor,
   val shadowColor: Int = Color.BLACK,
   val hoverScale: Float = 1.6f,
   val hoverTranslationY: Float = 14f,
@@ -133,8 +151,6 @@ data class ReactionPopupStyle(
     private val defaults = ReactionPopupStyle()
 
     fun fromMap(map: Map<String, Any?>?): ReactionPopupStyle {
-      if (map == null) return defaults
-
       // These iOS-only fields still follow the shared style input contract.
       numberParam(map, "shadowOffsetX")
       numberParam(map, "shadowOffsetY")
@@ -146,8 +162,14 @@ data class ReactionPopupStyle(
       if (itemSize <= 0f) {
         throw EmojisPopupException(EmojisPopupErrorCode.INVALID_PARAMS, "itemSize must be positive.")
       }
+      val backgroundColor = colorParam(map, "backgroundColor", defaults.backgroundColor)
+      val itemBackgroundColor = colorParam(map, "itemBackgroundColor", defaults.itemBackgroundColor)
+      val itemSelectedBackgroundColor =
+        colorParam(map, "itemSelectedBackgroundColor", defaultSelectedBackground(backgroundColor))
+      val itemPressedBackgroundColor =
+        colorParam(map, "itemPressedBackgroundColor", defaultPressedBackground(itemSelectedBackgroundColor))
       return ReactionPopupStyle(
-        backgroundColor = colorParam(map, "backgroundColor", defaults.backgroundColor),
+        backgroundColor = backgroundColor,
         backdropColor = colorParam(map, "backdropColor", defaults.backdropColor),
         backdropOpacity = floatParam(map, "backdropOpacity", defaults.backdropOpacity),
         borderColor = colorParam(map, "borderColor", defaults.borderColor),
@@ -157,21 +179,19 @@ data class ReactionPopupStyle(
         emojiFontSize = parsedEmojiFontSize,
         emojiPopScale = floatParam(map, "emojiPopScale", defaults.emojiPopScale),
         gap = nonnegativeParam(map, "gap", defaults.gap),
-        itemBackgroundColor = colorParam(map, "itemBackgroundColor", defaults.itemBackgroundColor),
+        itemBackgroundColor = itemBackgroundColor,
         itemBorderColor = colorParam(map, "itemBorderColor", defaults.itemBorderColor),
         itemBorderRadius = floatParam(map, "itemBorderRadius", defaults.itemBorderRadius),
         itemBorderWidth = floatParam(map, "itemBorderWidth", defaults.itemBorderWidth),
-        itemPressedBackgroundColor =
-          colorParam(map, "itemPressedBackgroundColor", defaults.itemPressedBackgroundColor),
-        itemSelectedBackgroundColor =
-          colorParam(map, "itemSelectedBackgroundColor", defaults.itemSelectedBackgroundColor),
+        itemPressedBackgroundColor = itemPressedBackgroundColor,
+        itemSelectedBackgroundColor = itemSelectedBackgroundColor,
         itemSize = itemSize,
         paddingHorizontal = nonnegativeParam(map, "paddingHorizontal", defaults.paddingHorizontal),
         paddingVertical = nonnegativeParam(map, "paddingVertical", defaults.paddingVertical),
-        plusBackgroundColor = colorParam(map, "plusBackgroundColor", defaults.plusBackgroundColor),
-        plusIconColor = colorParam(map, "plusIconColor", defaults.plusIconColor),
+        plusBackgroundColor = colorParam(map, "plusBackgroundColor", itemBackgroundColor),
+        plusIconColor = colorParam(map, "plusIconColor", defaultPlusIconColor(backgroundColor)),
         plusPressedBackgroundColor =
-          colorParam(map, "plusPressedBackgroundColor", defaults.plusPressedBackgroundColor),
+          colorParam(map, "plusPressedBackgroundColor", itemPressedBackgroundColor),
         shadowColor = colorParam(map, "shadowColor", defaults.shadowColor),
         hoverScale = floatParam(map, "hoverScale", defaults.hoverScale),
         hoverTranslationY = floatParam(map, "hoverTranslationY", defaults.hoverTranslationY),
@@ -298,8 +318,7 @@ private fun optionalDictionary(value: Any?, key: String): Map<String, Any?>? {
 private fun colorOrNull(value: String): Int? {
   val hex = value.trim().removePrefix("#")
   if (hex.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
-  // All inputs treated as RRGGBB or RRGGBBAA (matching iOS convention).
-  // Color.parseColor expects #AARRGGBB, so we reorder when alpha is present.
+  // Inputs are RRGGBB(AA) as on iOS; parseColor wants AARRGGBB.
   val expanded = when (hex.length) {
     3 -> "#FF${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}"
     4 -> "#${hex[3]}${hex[3]}${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}"
