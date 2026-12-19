@@ -7,7 +7,7 @@ steps:
           equals: expo-native-emojis-popup
   - scroll-to:
       target:
-        id: contract-missing-show
+        id: contract-log
       direction: down
   # A rejected show() closes without calling onOpen.
   - tap:
