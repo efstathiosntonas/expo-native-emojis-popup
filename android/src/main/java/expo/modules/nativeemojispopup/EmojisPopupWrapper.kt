@@ -335,7 +335,8 @@ class EmojisPopupWrapper(
         val views = anchorsById[anchorId] ?: return null
         views.removeAll { it.get() == null }
         if (views.isEmpty()) anchorsById.remove(anchorId)
-        views.lastOrNull()?.get()
+        views.asReversed().firstNotNullOfOrNull { ref -> ref.get()?.takeIf { it.canPresent() } }
+          ?: views.lastOrNull()?.get()
       }
   }
 }

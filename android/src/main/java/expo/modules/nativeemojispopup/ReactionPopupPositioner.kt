@@ -2,20 +2,43 @@ package expo.modules.nativeemojispopup
 
 import android.graphics.Rect
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
+private const val MIN_VISIBLE_ALPHA = 0.01f
+
+private fun View.isTransparent(): Boolean =
+  generateSequence(this) { it.parent as? View }.any { it.alpha < MIN_VISIBLE_ALPHA }
+
+// A zero-size React wrapper is measured by the union of its visible children, as on iOS.
+private fun View.visibleFrame(frame: Rect, opening: Boolean): Boolean {
+  if (visibility != View.VISIBLE || (opening && alpha < MIN_VISIBLE_ALPHA)) return false
+  if (width > 0 && height > 0) return getGlobalVisibleRect(frame) && !frame.isEmpty
+  if (this !is ViewGroup) return false
+  val union = Rect()
+  val child = Rect()
+  for (index in 0 until childCount) {
+    if (getChildAt(index).visibleFrame(child, opening)) union.union(child)
+  }
+  frame.set(union)
+  return !frame.isEmpty
+}
+
+/** Alpha is checked only when opening, so an open tray survives its row fading out. */
+internal fun EmojisPopupWrapper.canPresent(frame: Rect = Rect(), opening: Boolean = true): Boolean =
+  isAttachedToWindow && isShown && !(opening && isTransparent()) && visibleFrame(frame, opening)
+
 internal fun EmojisPopupWrapper.requireVisibleFrame(
   host: ViewGroup,
   expectedId: String,
   frame: Rect = Rect(),
+  opening: Boolean = false,
 ): Rect {
-  if (!isAttachedToWindow || rootView !== host || anchorId != expectedId ||
-    !isShown || !getGlobalVisibleRect(frame) || frame.isEmpty
-  ) {
+  if (rootView !== host || anchorId != expectedId || !canPresent(frame, opening)) {
     throw EmojisPopupException(
       EmojisPopupErrorCode.ANCHOR_NOT_MEASURABLE,
       "Emojis popup anchor could not be measured.",

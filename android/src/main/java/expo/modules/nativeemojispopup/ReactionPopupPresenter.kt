@@ -128,7 +128,7 @@ object ReactionPopupPresenter {
         "Emojis popup could not resolve the anchor's window.",
       )
 
-    val frame = anchor.requireVisibleFrame(host, params.anchorId)
+    val frame = anchor.requireVisibleFrame(host, params.anchorId, opening = true)
     val content = ReactionPopupLayout(host.context, params)
     val overlay = ReactionPopupOverlayView(host.context, params, content)
     overlay.positioner = ReactionPopupPositioner(host, anchor, params, overlay, frame)
