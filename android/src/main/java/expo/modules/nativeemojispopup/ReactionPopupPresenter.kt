@@ -132,6 +132,7 @@ object ReactionPopupPresenter {
     val content = ReactionPopupLayout(host.context, params)
     val overlay = ReactionPopupOverlayView(host.context, params, content)
     overlay.positioner = ReactionPopupPositioner(host, anchor, params, overlay, frame)
+    overlay.accessibilityAnchor = anchor
     return Presentation(host, anchor, params, overlay, if (source != null) DragToken() else null)
   }
 
