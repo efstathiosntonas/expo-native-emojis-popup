@@ -3,6 +3,9 @@ package expo.modules.nativeemojispopup
 import android.graphics.Color
 import expo.modules.kotlin.exception.CodedException
 
+private const val DEFAULT_POP_SCALE = 1.12f
+private fun defaultItemSize(emojiFontSize: Float) = emojiFontSize + 16f
+
 enum class EmojisPopupErrorCode(val value: String) {
   ANCHOR_NOT_FOUND("ANCHOR_NOT_FOUND"),
   ANCHOR_NOT_MEASURABLE("ANCHOR_NOT_MEASURABLE"),
@@ -43,24 +46,12 @@ data class ReactionPopupItemPayload(
   val emojiName: String,
 ) {
   companion object {
-    fun fromMap(map: Map<String, Any?>): ReactionPopupItemPayload {
-      val id = (map["id"] as? String)?.trim().orEmpty()
-      val emoji = map["emoji"] as? String ?: ""
-      val emojiName = (map["emoji_name"] as? String)?.trim().orEmpty()
-
-      if (id.isEmpty() || emoji.isEmpty() || emojiName.isEmpty()) {
-        throw EmojisPopupException(
-          EmojisPopupErrorCode.INVALID_PARAMS,
-          "Emojis popup items require non-empty id, emoji, and emoji_name.",
-        )
-      }
-
-      return ReactionPopupItemPayload(
-        id = id,
-        emoji = emoji,
-        emojiName = emojiName,
+    fun fromMap(map: Map<String, Any?>): ReactionPopupItemPayload =
+      ReactionPopupItemPayload(
+        id = requiredString(map, "id"),
+        emoji = requiredString(map, "emoji"),
+        emojiName = requiredString(map, "emoji_name").trim(),
       )
-    }
   }
 }
 
@@ -70,35 +61,42 @@ data class ReactionPopupHaptics(
   val onSelect: Boolean = false,
 ) {
   companion object {
+    private val defaults = ReactionPopupHaptics()
+
     fun fromMap(map: Map<String, Any?>?): ReactionPopupHaptics =
-      ReactionPopupHaptics(
-        onOpen = boolParam(map, "onOpen", false),
-        onPlus = boolParam(map, "onPlus", false),
-        onSelect = boolParam(map, "onSelect", false),
+      if (map == null) defaults else ReactionPopupHaptics(
+        onOpen = boolParam(map, "onOpen", defaults.onOpen),
+        onPlus = boolParam(map, "onPlus", defaults.onPlus),
+        onSelect = boolParam(map, "onSelect", defaults.onSelect),
       )
   }
 }
 
 data class ReactionPopupAnimation(
-  val emojiPopScale: Float = 1.12f,
+  val emojiPopScale: Float = DEFAULT_POP_SCALE,
   val itemStaggerMs: Long = 18L,
   val openDurationMs: Long = 180L,
   val trayInitialScale: Float = 0.96f,
 ) {
   companion object {
-    fun fromMap(map: Map<String, Any?>?): ReactionPopupAnimation =
+    private val defaults = ReactionPopupAnimation()
+
+    fun fromMap(
+      map: Map<String, Any?>?,
+      stylePopScale: Float = defaults.emojiPopScale,
+    ): ReactionPopupAnimation =
       ReactionPopupAnimation(
-        emojiPopScale = floatParam(map, "emojiPopScale", 1.12f),
-        itemStaggerMs = longParam(map, "itemStaggerMs", 18L),
-        openDurationMs = longParam(map, "openDurationMs", 180L),
-        trayInitialScale = floatParam(map, "trayInitialScale", 0.96f),
+        emojiPopScale = floatParam(map, "emojiPopScale", stylePopScale),
+        itemStaggerMs = durationParam(map, "itemStaggerMs", defaults.itemStaggerMs),
+        openDurationMs = durationParam(map, "openDurationMs", defaults.openDurationMs),
+        trayInitialScale = floatParam(map, "trayInitialScale", defaults.trayInitialScale),
       )
   }
 }
 
 data class ReactionPopupStyle(
-  val backgroundColor: Int = colorOrNull(null) ?: Color.parseColor("#1F1F1F"),
-  val backdropColor: Int = colorOrNull(null) ?: Color.BLACK,
+  val backgroundColor: Int = Color.parseColor("#1F1F1F"),
+  val backdropColor: Int = Color.BLACK,
   val backdropOpacity: Float = 0.16f,
   val borderColor: Int = Color.TRANSPARENT,
   val borderRadius: Float = 28f,
@@ -112,7 +110,7 @@ data class ReactionPopupStyle(
   val itemBorderWidth: Float = 0f,
   val itemPressedBackgroundColor: Int = Color.argb(31, 255, 255, 255),
   val itemSelectedBackgroundColor: Int = Color.argb(36, 255, 255, 255),
-  val itemSize: Float = 40f,
+  val itemSize: Float = defaultItemSize(emojiFontSize),
   val paddingHorizontal: Float = 12f,
   val paddingVertical: Float = 10f,
   val plusBackgroundColor: Int = Color.argb(20, 255, 255, 255),
@@ -127,45 +125,63 @@ data class ReactionPopupStyle(
   val hoverLabelFontSize: Float = 12f,
   val hoverLabelPaddingHorizontal: Float = 8f,
   val hoverLabelPaddingVertical: Float = 4f,
+  val emojiPopScale: Float = DEFAULT_POP_SCALE,
 ) {
   companion object {
+    private val defaults = ReactionPopupStyle()
+
     fun fromMap(map: Map<String, Any?>?): ReactionPopupStyle {
-      val parsedEmojiFontSize = floatParam(map, "emojiFontSize", 26f)
+      if (map == null) return defaults
+
+      // These iOS-only fields still follow the shared style input contract.
+      numberParam(map, "shadowOffsetX")
+      numberParam(map, "shadowOffsetY")
+      numberParam(map, "shadowOpacity")
+      numberParam(map, "shadowRadius")
+
+      val parsedEmojiFontSize = floatParam(map, "emojiFontSize", defaults.emojiFontSize)
+      val itemSize = floatParam(map, "itemSize", defaultItemSize(parsedEmojiFontSize))
+      if (itemSize <= 0f) {
+        throw EmojisPopupException(EmojisPopupErrorCode.INVALID_PARAMS, "itemSize must be positive.")
+      }
       return ReactionPopupStyle(
-        backgroundColor = colorParam(map, "backgroundColor", Color.parseColor("#1F1F1F")),
-        backdropColor = colorParam(map, "backdropColor", Color.BLACK),
-        backdropOpacity = floatParam(map, "backdropOpacity", 0.16f),
-        borderColor = colorParam(map, "borderColor", Color.TRANSPARENT),
-        borderRadius = floatParam(map, "borderRadius", 28f),
-        borderWidth = floatParam(map, "borderWidth", 0f),
-        elevation = floatParam(map, "elevation", 10f),
+        backgroundColor = colorParam(map, "backgroundColor", defaults.backgroundColor),
+        backdropColor = colorParam(map, "backdropColor", defaults.backdropColor),
+        backdropOpacity = floatParam(map, "backdropOpacity", defaults.backdropOpacity),
+        borderColor = colorParam(map, "borderColor", defaults.borderColor),
+        borderRadius = floatParam(map, "borderRadius", defaults.borderRadius),
+        borderWidth = floatParam(map, "borderWidth", defaults.borderWidth),
+        elevation = floatParam(map, "elevation", defaults.elevation),
         emojiFontSize = parsedEmojiFontSize,
-        gap = floatParam(map, "gap", 10f),
-        itemBackgroundColor = colorParam(map, "itemBackgroundColor", Color.TRANSPARENT),
-        itemBorderColor = colorParam(map, "itemBorderColor", Color.TRANSPARENT),
-        itemBorderRadius = floatParam(map, "itemBorderRadius", 20f),
-        itemBorderWidth = floatParam(map, "itemBorderWidth", 0f),
+        emojiPopScale = floatParam(map, "emojiPopScale", defaults.emojiPopScale),
+        gap = nonnegativeParam(map, "gap", defaults.gap),
+        itemBackgroundColor = colorParam(map, "itemBackgroundColor", defaults.itemBackgroundColor),
+        itemBorderColor = colorParam(map, "itemBorderColor", defaults.itemBorderColor),
+        itemBorderRadius = floatParam(map, "itemBorderRadius", defaults.itemBorderRadius),
+        itemBorderWidth = floatParam(map, "itemBorderWidth", defaults.itemBorderWidth),
         itemPressedBackgroundColor =
-          colorParam(map, "itemPressedBackgroundColor", Color.argb(31, 255, 255, 255)),
+          colorParam(map, "itemPressedBackgroundColor", defaults.itemPressedBackgroundColor),
         itemSelectedBackgroundColor =
-          colorParam(map, "itemSelectedBackgroundColor", Color.argb(36, 255, 255, 255)),
-        itemSize = floatParam(map, "itemSize", parsedEmojiFontSize + 16f),
-        paddingHorizontal = floatParam(map, "paddingHorizontal", 12f),
-        paddingVertical = floatParam(map, "paddingVertical", 10f),
-        plusBackgroundColor = colorParam(map, "plusBackgroundColor", Color.argb(20, 255, 255, 255)),
-        plusIconColor = colorParam(map, "plusIconColor", Color.parseColor("#AFAFAF")),
+          colorParam(map, "itemSelectedBackgroundColor", defaults.itemSelectedBackgroundColor),
+        itemSize = itemSize,
+        paddingHorizontal = nonnegativeParam(map, "paddingHorizontal", defaults.paddingHorizontal),
+        paddingVertical = nonnegativeParam(map, "paddingVertical", defaults.paddingVertical),
+        plusBackgroundColor = colorParam(map, "plusBackgroundColor", defaults.plusBackgroundColor),
+        plusIconColor = colorParam(map, "plusIconColor", defaults.plusIconColor),
         plusPressedBackgroundColor =
-          colorParam(map, "plusPressedBackgroundColor", Color.argb(41, 255, 255, 255)),
-        shadowColor = colorParam(map, "shadowColor", Color.BLACK),
-        hoverScale = floatParam(map, "hoverScale", 1.6f),
-        hoverTranslationY = floatParam(map, "hoverTranslationY", 14f),
+          colorParam(map, "plusPressedBackgroundColor", defaults.plusPressedBackgroundColor),
+        shadowColor = colorParam(map, "shadowColor", defaults.shadowColor),
+        hoverScale = floatParam(map, "hoverScale", defaults.hoverScale),
+        hoverTranslationY = floatParam(map, "hoverTranslationY", defaults.hoverTranslationY),
         hoverLabelBackgroundColor =
-          colorParam(map, "hoverLabelBackgroundColor", Color.argb(192, 0, 0, 0)),
-        hoverLabelBorderRadius = floatParam(map, "hoverLabelBorderRadius", 10f),
-        hoverLabelColor = colorParam(map, "hoverLabelColor", Color.WHITE),
-        hoverLabelFontSize = floatParam(map, "hoverLabelFontSize", 12f),
-        hoverLabelPaddingHorizontal = floatParam(map, "hoverLabelPaddingHorizontal", 8f),
-        hoverLabelPaddingVertical = floatParam(map, "hoverLabelPaddingVertical", 4f),
+          colorParam(map, "hoverLabelBackgroundColor", defaults.hoverLabelBackgroundColor),
+        hoverLabelBorderRadius = floatParam(map, "hoverLabelBorderRadius", defaults.hoverLabelBorderRadius),
+        hoverLabelColor = colorParam(map, "hoverLabelColor", defaults.hoverLabelColor),
+        hoverLabelFontSize = floatParam(map, "hoverLabelFontSize", defaults.hoverLabelFontSize),
+        hoverLabelPaddingHorizontal =
+          floatParam(map, "hoverLabelPaddingHorizontal", defaults.hoverLabelPaddingHorizontal),
+        hoverLabelPaddingVertical =
+          floatParam(map, "hoverLabelPaddingVertical", defaults.hoverLabelPaddingVertical),
       )
     }
   }
@@ -190,15 +206,8 @@ data class ReactionPopupShowParams(
 ) {
   companion object {
     fun fromMap(map: Map<String, Any?>): ReactionPopupShowParams {
-      val anchorId = (map["anchorId"] as? String)?.trim().orEmpty()
-      if (anchorId.isEmpty()) {
-        throw EmojisPopupException(
-          EmojisPopupErrorCode.INVALID_PARAMS,
-          "Emojis popup requires a non-empty anchorId.",
-        )
-      }
-
-      val rawItems = optionalDictionaryArray(map["items"], "items").orEmpty()
+      val anchorId = requiredString(map, "anchorId")
+      val rawItems = dictionaryArray(map["items"], "items")
       if (rawItems.isEmpty()) {
         throw EmojisPopupException(
           EmojisPopupErrorCode.EMPTY_ITEMS,
@@ -206,34 +215,44 @@ data class ReactionPopupShowParams(
         )
       }
 
+      val style = ReactionPopupStyle.fromMap(optionalDictionary(map["style"], "style"))
       return ReactionPopupShowParams(
         anchorId = anchorId,
         items = rawItems.map(ReactionPopupItemPayload::fromMap),
-        selectedId = map["selectedId"] as? String,
+        selectedId = map["selectedId"]?.let { requiredString(map, "selectedId") },
         centerOnScreen = boolParam(map, "centerOnScreen", false),
         dismissOnBackdropPress = boolParam(map, "dismissOnBackdropPress", true),
         dismissOnDragOut = boolParam(map, "dismissOnDragOut", false),
-        edgePadding = floatParam(map, "edgePadding", 12f),
+        edgePadding = nonnegativeParam(map, "edgePadding", 12f),
         plusEnabled = boolParam(map, "plusEnabled", false),
-        plusAccessibilityLabel = ((map["plusAccessibilityLabel"] as? String)?.trim())
+        plusAccessibilityLabel = optionalString(map, "plusAccessibilityLabel")?.trim()
           ?.takeIf { it.isNotEmpty() }
           ?: "More reactions",
-        preferredPlacement = placementParam(map),
+        preferredPlacement = ReactionPopupPlacement.from(optionalString(map, "preferredPlacement")),
         showLabels = boolParam(map, "showLabels", true),
         hideLabelsInSafeArea = boolParam(map, "hideLabelsInSafeArea", true),
         haptics = ReactionPopupHaptics.fromMap(optionalDictionary(map["haptics"], "haptics")),
-        animation = ReactionPopupAnimation.fromMap(optionalDictionary(map["animation"], "animation")),
-        style = ReactionPopupStyle.fromMap(optionalDictionary(map["style"], "style")),
+        animation = ReactionPopupAnimation.fromMap(
+          optionalDictionary(map["animation"], "animation"),
+          style.emojiPopScale,
+        ),
+        style = style,
       )
     }
   }
 }
 
-private fun optionalDictionaryArray(value: Any?, key: String): List<Map<String, Any?>>? {
-  if (value == null) {
-    return null
-  }
+private fun optionalString(map: Map<String, Any?>, key: String): String? {
+  val value = map[key] ?: return null
+  return value as? String
+    ?: throw EmojisPopupException(EmojisPopupErrorCode.INVALID_PARAMS, "$key must be a string.")
+}
 
+private fun requiredString(map: Map<String, Any?>, key: String): String =
+  optionalString(map, key)?.takeUnless { it.isBlank() }
+    ?: throw EmojisPopupException(EmojisPopupErrorCode.INVALID_PARAMS, "$key must be a nonblank string.")
+
+private fun dictionaryArray(value: Any?, key: String): List<Map<String, Any?>> {
   if (value !is List<*>) {
     throw EmojisPopupException(
       EmojisPopupErrorCode.INVALID_PARAMS,
@@ -274,9 +293,9 @@ private fun optionalDictionary(value: Any?, key: String): Map<String, Any?>? {
   }
 }
 
-private fun colorOrNull(value: String?): Int? {
-  val normalized = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-  val hex = normalized.removePrefix("#")
+private fun colorOrNull(value: String): Int? {
+  val hex = value.trim().removePrefix("#")
+  if (hex.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
   // All inputs treated as RRGGBB or RRGGBBAA (matching iOS convention).
   // Color.parseColor expects #AARRGGBB, so we reorder when alpha is present.
   val expanded = when (hex.length) {
@@ -286,7 +305,7 @@ private fun colorOrNull(value: String?): Int? {
     8 -> "#${hex.substring(6, 8)}${hex.substring(0, 6)}"
     else -> return null
   }
-  return runCatching { Color.parseColor(expanded) }.getOrNull()
+  return Color.parseColor(expanded)
 }
 
 private fun colorParam(map: Map<String, Any?>?, key: String, default: Int): Int {
@@ -312,7 +331,7 @@ private fun numberParam(map: Map<String, Any?>?, key: String): Double? {
       "$key must be a number.",
     )
   val asDouble = number.toDouble()
-  if (!asDouble.isFinite()) {
+  if (!asDouble.toFloat().isFinite()) {
     throw EmojisPopupException(
       EmojisPopupErrorCode.INVALID_PARAMS,
       "$key must be a finite number.",
@@ -324,8 +343,24 @@ private fun numberParam(map: Map<String, Any?>?, key: String): Double? {
 private fun floatParam(map: Map<String, Any?>?, key: String, default: Float): Float =
   numberParam(map, key)?.toFloat() ?: default
 
-private fun longParam(map: Map<String, Any?>?, key: String, default: Long): Long =
-  numberParam(map, key)?.toLong() ?: default
+private fun nonnegativeParam(map: Map<String, Any?>?, key: String, default: Float): Float {
+  val number = numberParam(map, key) ?: return default
+  if (number < 0) {
+    throw EmojisPopupException(EmojisPopupErrorCode.INVALID_PARAMS, "$key must be nonnegative.")
+  }
+  return number.toFloat()
+}
+
+private fun durationParam(map: Map<String, Any?>?, key: String, default: Long): Long {
+  val number = numberParam(map, key) ?: return default
+  if (number < 0 || number > Int.MAX_VALUE) {
+    throw EmojisPopupException(
+      EmojisPopupErrorCode.INVALID_PARAMS,
+      "$key must be between 0 and ${Int.MAX_VALUE} milliseconds.",
+    )
+  }
+  return number.toLong()
+}
 
 private fun boolParam(map: Map<String, Any?>?, key: String, default: Boolean): Boolean {
   val value = map?.get(key) ?: return default
@@ -334,15 +369,4 @@ private fun boolParam(map: Map<String, Any?>?, key: String, default: Boolean): B
       EmojisPopupErrorCode.INVALID_PARAMS,
       "$key must be a boolean.",
     )
-}
-
-private fun placementParam(map: Map<String, Any?>): ReactionPopupPlacement {
-  val value = map["preferredPlacement"] ?: return ReactionPopupPlacement.AUTO
-  if (value !is String) {
-    throw EmojisPopupException(
-      EmojisPopupErrorCode.INVALID_PARAMS,
-      "preferredPlacement must be a string.",
-    )
-  }
-  return ReactionPopupPlacement.from(value)
 }

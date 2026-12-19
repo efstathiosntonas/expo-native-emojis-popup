@@ -16,11 +16,15 @@ class EmojisPopupWrapperModule : Module() {
         }
 
         Prop("gestureMode") { view: EmojisPopupWrapper, mode: String ->
-          view.gestureMode = mode
+          view.gestureProps.mode = mode
         }
 
         Prop("dragParams") { view: EmojisPopupWrapper, params: Map<String, Any?>? ->
-          view.dragParams = params
+          view.gestureProps.updateDragParams(params)
+        }
+
+        OnViewDidUpdateProps { view: EmojisPopupWrapper ->
+          view.onViewDidUpdateProps()
         }
       }
     }
