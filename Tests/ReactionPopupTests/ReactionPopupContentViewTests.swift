@@ -79,23 +79,26 @@ final class ReactionPopupContentViewTests: XCTestCase {
   }
 
   @MainActor
-  func testVerticalDepartureStopsHorizontalEdgeScrolling() async throws {
+  func testVerticalDepartureStopsHorizontalEdgeScrolling() throws {
     let tray = try Tray()
     defer { tray.view.clearHover() }
-    let edge = CGPoint(x: tray.scroll.bounds.maxX + 5, y: 31)
-    XCTAssertNil(tray.hover(at: edge))
-    for _ in 0..<50 where tray.scroll.contentOffset.x == 0 {
-      try await Task.sleep(nanoseconds: 10_000_000)
-    }
-    let offset = tray.scroll.contentOffset.x
-    XCTAssertGreaterThan(offset, 0)
-    XCTAssertNil(tray.hover(at: CGPoint(x: tray.scroll.bounds.maxX + 5, y: -100)))
-    try await Task.sleep(nanoseconds: 80_000_000)
-    XCTAssertEqual(tray.scroll.contentOffset.x, offset)
+    let maxOffset = tray.scroll.contentSize.width - tray.scroll.bounds.width
+    let start = maxOffset / 2
+    for right in [true, false] {
+      tray.scroll.contentOffset.x = start
+      let edge = right ? tray.scroll.bounds.maxX + 5 : tray.scroll.bounds.minX - 5
+      XCTAssertNil(tray.hover(at: CGPoint(x: edge, y: 31)))
+      tray.view.advanceAutoScroll(by: 1.0 / 60)
+      let offset = tray.scroll.contentOffset.x
+      XCTAssertGreaterThan(right ? offset - start : start - offset, 0)
+      XCTAssertGreaterThan(offset, 0)
+      XCTAssertLessThan(offset, maxOffset)
 
-    XCTAssertNil(tray.hover(at: CGPoint(x: tray.scroll.bounds.minX - 5, y: 200)))
-    try await Task.sleep(nanoseconds: 80_000_000)
-    XCTAssertEqual(tray.scroll.contentOffset.x, offset)
+      let outside = right ? tray.scroll.bounds.maxX + 5 : tray.scroll.bounds.minX - 5
+      XCTAssertNil(tray.hover(at: CGPoint(x: outside, y: right ? -100 : 200)))
+      tray.view.advanceAutoScroll(by: 1.0 / 60)
+      XCTAssertEqual(tray.scroll.contentOffset.x, offset)
+    }
   }
 
   @MainActor

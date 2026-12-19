@@ -13,6 +13,7 @@ final class ReactionPopupOverlayView: UIView {
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
   private var entranceWorkItem: DispatchWorkItem?
   private var geometryLink: CADisplayLink?
+  private var lastAvailableBounds: CGRect?
   private var dismissalCompletion: (() -> Void)?
 
   init(
@@ -197,11 +198,19 @@ final class ReactionPopupOverlayView: UIView {
           let area = Self.availableBounds(in: window, params: params) else { return false }
     let frame = resolvedTrayFrame(anchorFrame: anchorFrame, area: area)
     let center = convert(CGPoint(x: frame.midX, y: frame.midY), from: window)
+    guard trayView.bounds.size != frame.size || trayView.center != center || lastAvailableBounds != area else {
+      return true
+    }
+    lastAvailableBounds = area
     if trayView.bounds.size != frame.size {
       trayView.bounds.size = frame.size
     }
     if trayView.center != center {
       trayView.center = center
+    }
+    if isDragging {
+      trayView.layoutIfNeeded()
+      trayView.refreshHover()
     }
     return true
   }

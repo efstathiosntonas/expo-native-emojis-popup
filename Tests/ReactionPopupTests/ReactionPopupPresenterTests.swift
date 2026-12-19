@@ -2,6 +2,28 @@ import UIKit
 import XCTest
 @testable import ExpoNativeEmojisPopup
 
+// The simulator target has no React runtime. Match the root recognizer's
+// Objective-C name and record each cancellation requested by the wrapper.
+@objc(RCTSurfaceTouchHandler)
+private final class ReactTouchHandler: UIGestureRecognizer {
+  var touchCount = 1
+  var cancellations = 0
+  override var numberOfTouches: Int { touchCount }
+  private var currentState: UIGestureRecognizer.State = .changed
+  override var state: UIGestureRecognizer.State {
+    get { currentState }
+    set { currentState = newValue }
+  }
+  override var isEnabled: Bool {
+    didSet { if !isEnabled { cancellations += 1 } }
+  }
+}
+
+private final class PressTouch: UITouch {
+  var recognizers: [UIGestureRecognizer] = []
+  override var gestureRecognizers: [UIGestureRecognizer]? { recognizers }
+}
+
 final class ReactionPopupPresenterTests: XCTestCase {
   private final class Window: UIWindow {
     var insets = UIEdgeInsets.zero
@@ -45,6 +67,199 @@ final class ReactionPopupPresenterTests: XCTestCase {
       let tray = try overlay().trayView
       return try XCTUnwrap(tray.subviews.flatMap(\.subviews).flatMap(\.subviews).first { $0 is UIButton } as? UIButton)
     }
+  }
+
+  @MainActor
+  func testSharedReactTouchPreventsTheWholeHandoffUntilExclusive() throws {
+    let f = Fixture()
+    defer { f.close() }
+    f.anchor.gestureMode = "longPressDrag"
+    f.anchor.updateDragParams(f.dictionary())
+    let touch = PressTouch()
+    let exclusive = ReactTouchHandler()
+    let shared = ReactTouchHandler()
+    shared.touchCount = 2
+    touch.recognizers = [exclusive, shared]
+
+    f.anchor.beginDrag(with: try f.params(), touch: touch)
+    XCTAssertFalse(f.window.subviews.contains { $0 is ReactionPopupOverlayView })
+    XCTAssertEqual(exclusive.cancellations, 0)
+    XCTAssertEqual(shared.cancellations, 0)
+
+    shared.touchCount = 1
+    f.anchor.beginDrag(with: try f.params(), touch: touch)
+    XCTAssertTrue(try f.overlay().isDragging)
+    XCTAssertEqual(exclusive.cancellations, 1)
+    XCTAssertEqual(shared.cancellations, 1)
+    XCTAssertTrue(exclusive.isEnabled)
+    XCTAssertTrue(shared.isEnabled)
+  }
+
+  @MainActor
+  func testMovingTrayRetargetsStationaryDragBeforeRelease() throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items])
+    var events: [ReactionPopupContentView.Action?] = []
+    let id = try f.presenter.showForDrag(params: params, from: f.anchor) { events.append($0) }
+    let overlay = try f.overlay()
+    let point = overlay.trayView.center
+    f.presenter.updateDragPosition(id, windowPoint: point)
+    XCTAssertEqual(overlay.trayView.hoveredAction, .select("2"))
+
+    f.anchor.center.x += params.style.itemSize + params.style.gap
+    overlay.setNeedsLayout()
+    overlay.layoutIfNeeded()
+    XCTAssertEqual(overlay.trayView.hoveredAction, .select("1"))
+    XCTAssertTrue(events.isEmpty)
+    f.presenter.endDrag(id, windowPoint: point)
+    XCTAssertEqual(events, [.select("1")])
+  }
+
+  @MainActor
+  func testResizeUsesNewViewportAndMovingAwayStopsStationaryEdgeScroll() throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...12).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items])
+    let id = try f.presenter.showForDrag(params: params, from: f.anchor) { _ in }
+    let overlay = try f.overlay()
+    let tray = overlay.trayView
+    let scroll = try XCTUnwrap(tray.subviews.flatMap(\.subviews).compactMap { $0 as? UIScrollView }.first)
+    let point = CGPoint(x: tray.frame.maxX - 56, y: tray.center.y)
+    f.presenter.updateDragPosition(id, windowPoint: point)
+    XCTAssertEqual(tray.hoveredAction, .select("6"))
+
+    f.window.insets.right = 80
+    overlay.setNeedsLayout()
+    overlay.layoutIfNeeded()
+    XCTAssertNil(tray.hoveredAction)
+    tray.advanceAutoScroll(by: 1.0 / 60)
+    let offset = scroll.contentOffset.x
+    XCTAssertGreaterThan(offset, 0)
+    XCTAssertLessThan(offset, scroll.contentSize.width - scroll.bounds.width)
+
+    f.anchor.center.y += 100
+    overlay.setNeedsLayout()
+    overlay.layoutIfNeeded()
+    tray.advanceAutoScroll(by: 1.0 / 60)
+    XCTAssertEqual(scroll.contentOffset.x, offset)
+  }
+
+  @MainActor
+  func testStationaryDragRefreshesSameItemLabelAcrossSafeAreaChanges() throws {
+    let f = Fixture()
+    defer { f.close() }
+    f.anchor.frame.origin.y = 95
+    let id = try f.presenter.showForDrag(params: f.params(), from: f.anchor) { _ in }
+    let overlay = try f.overlay()
+    let tray = overlay.trayView
+    let label = try XCTUnwrap(tray.subviews.first { $0.subviews.contains { $0 is UILabel } })
+    f.presenter.updateDragPosition(id, windowPoint: tray.center)
+    XCTAssertEqual(tray.hoveredAction, .select("one"))
+    XCTAssertEqual(label.alpha, 0)
+    f.anchor.center.y += 20
+    overlay.setNeedsLayout()
+    overlay.layoutIfNeeded()
+    XCTAssertEqual(tray.hoveredAction, .select("one"))
+    XCTAssertEqual(label.alpha, 1)
+    f.window.insets.top = 21
+    overlay.setNeedsLayout()
+    overlay.layoutIfNeeded()
+    XCTAssertEqual(tray.hoveredAction, .select("one"))
+    XCTAssertEqual(label.alpha, 0)
+  }
+
+  @MainActor
+  func testWrapperRebindRetiresDragWithoutDismissingTheNewRow() throws {
+    let f = Fixture()
+    defer { f.close() }
+    let anchor = f.anchor
+    anchor.gestureMode = "longPressDrag"
+    anchor.updateDragParams(f.dictionary())
+    anchor.beginDrag(with: try f.params(), touch: nil)
+    let first = try f.overlay()
+    first.enableTapMode()
+    var dismissals = 0
+    anchor.onDragDismiss.onEventSent = { _ in dismissals += 1 }
+    anchor.anchorId = "second"
+    XCTAssertNil(first.window)
+    XCTAssertEqual(dismissals, 0)
+
+    anchor.updateDragParams(f.dictionary("second"))
+    anchor.beginDrag(with: try f.params("second"), touch: nil)
+    XCTAssertEqual(try f.overlay().params.anchorId, "second")
+    f.presenter.dismiss()
+    XCTAssertEqual(dismissals, 1)
+
+    var results: [String] = []
+    try f.presenter.show(params: f.params()) { results.append($0["type"] as? String ?? "") }
+    anchor.anchorId = "third"
+    XCTAssertEqual(results, ["dismiss"])
+    XCTAssertEqual(dismissals, 1)
+  }
+
+  @MainActor
+  func testBatchedGestureChangesCancelOnlyForTheSameRow() throws {
+    for rebind in [false, true] {
+      let f = Fixture()
+      defer { f.close() }
+      let anchor = f.anchor
+      anchor.pendingGestureProps = [.mode("longPressDrag"), .params(f.dictionary())]
+      anchor.applyGestureProps()
+      anchor.beginDrag(with: try f.params(), touch: nil)
+      let overlay = try f.overlay()
+      var dismissals = 0
+      anchor.onDragDismiss.onEventSent = { _ in dismissals += 1 }
+      anchor.pendingGestureProps = [.params(nil), .mode("none")]
+      if rebind { anchor.anchorId = "second" }
+      anchor.applyGestureProps()
+      overlay.removeFromSuperview()
+      XCTAssertEqual(dismissals, rebind ? 0 : 1)
+    }
+  }
+
+  @MainActor
+  func testImperativeRequestsKeepFailuresAndDismissalInOrder() async {
+    let f = Fixture()
+    defer { f.close() }
+    let rejected = expectation(description: "Malformed replacement leaves the first popup visible")
+    let dismissed = expectation(description: "Dismiss runs on the main queue")
+    let settled = expectation(description: "Show resolves after removal")
+    let options = f.dictionary()
+    ReactionPopupRequests.queue.async {
+      XCTAssertFalse(Thread.isMainThread)
+      ReactionPopupRequests.show(options) { result in
+        XCTAssertEqual(result["type"] as? String, "dismiss")
+        XCTAssertFalse(f.window.subviews.contains { $0 is ReactionPopupOverlayView && $0.window != nil })
+        settled.fulfill()
+      } reject: { error in
+        XCTFail("First popup failed: \(error)")
+      }
+    }
+    ReactionPopupRequests.queue.async {
+      ReactionPopupRequests.show(["anchorId": "missing", "items": []]) { _ in
+        XCTFail("Malformed options should fail before anchor lookup")
+      } reject: { error in
+        XCTAssertEqual((error as? EmojisPopupError)?.code, "EMPTY_ITEMS")
+        let overlay = f.window.subviews.last as? ReactionPopupOverlayView
+        XCTAssertEqual(overlay?.params.items.first?.id, "one")
+        XCTAssertEqual(overlay?.trayView.isUserInteractionEnabled, true)
+        rejected.fulfill()
+      }
+    }
+    ReactionPopupRequests.queue.async {
+      ReactionPopupRequests.dismiss {
+        XCTAssertTrue(Thread.isMainThread)
+        if let overlay = f.window.subviews.last as? ReactionPopupOverlayView {
+          XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+          overlay.removeFromSuperview()
+        }
+        dismissed.fulfill()
+      }
+    }
+    await fulfillment(of: [rejected, dismissed, settled], timeout: 2)
   }
 
   @MainActor

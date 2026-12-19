@@ -130,13 +130,20 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    if autoScrollLink != nil, let point = lastHoverWindowPoint {
-      let previous = hoveredButton
-      _ = updateHover(at: point)
-      // Changing the hovered button already positions the new label.
-      guard previous === hoveredButton else { return }
+    if autoScrollLink != nil {
+      refreshHover()
+    } else {
+      positionHoverLabel()
     }
-    positionHoverLabel()
+  }
+
+  func refreshHover() {
+    guard let point = lastHoverWindowPoint else { return }
+    let previous = hoveredButton
+    _ = updateHover(at: point)
+    // A changed target already positioned its label. An unchanged one may
+    // have crossed the safe area while the finger stayed still.
+    if previous === hoveredButton { positionHoverLabel() }
   }
 
   func preferredContentSize(maxWidth: CGFloat?) -> CGSize {
@@ -321,13 +328,18 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   }
 
   @objc private func stepAutoScroll(_ link: CADisplayLink) {
-    guard autoScrollVelocity != 0 else {
+    guard link === autoScrollLink else { return }
+    advanceAutoScroll(by: link.duration)
+  }
+
+  func advanceAutoScroll(by duration: TimeInterval) {
+    guard autoScrollLink != nil, autoScrollVelocity != 0 else {
       stopAutoScroll()
       return
     }
 
     let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
-    let frameScale = link.duration > 0 ? CGFloat(link.duration) * 60 : 1
+    let frameScale = duration > 0 ? CGFloat(duration) * 60 : 1
     let proposedX = scrollView.contentOffset.x + autoScrollVelocity * frameScale
     let clampedX = min(max(0, proposedX), maxOffsetX)
 

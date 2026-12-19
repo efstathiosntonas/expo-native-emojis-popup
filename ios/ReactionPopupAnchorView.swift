@@ -51,6 +51,9 @@ class ReactionPopupAnchorView: ExpoView {
   var anchorId: String = "" {
     willSet {
       guard anchorId != newValue else { return }
+      // Fabric may already be routing events to the replacement row. Retire
+      // our token before the presenter invokes the old native completion.
+      dragSession = nil
       ReactionPopupOverlayPresenter.shared.anchorWillRebind(self)
       resetRecognizers()
     }
@@ -76,6 +79,24 @@ class ReactionPopupAnchorView: ExpoView {
   private var tapGesture: UITapGestureRecognizer?
   private var registeredAnchorId: String?
   private var dragSession: UUID?
+
+  // Expo can deliver these before anchorId in the same update. Apply them
+  // after binding the row so cancellation always belongs to the right owner.
+  enum GestureProp {
+    case mode(String)
+    case params([String: Any]?)
+  }
+  var pendingGestureProps: [GestureProp] = []
+
+  func applyGestureProps() {
+    for prop in pendingGestureProps {
+      switch prop {
+      case .mode(let mode): gestureMode = mode
+      case .params(let params): updateDragParams(params)
+      }
+    }
+    pendingGestureProps.removeAll(keepingCapacity: true)
+  }
 
   func updateDragParams(_ params: [String: Any]?) {
     parsedDragParams = params.flatMap { try? ReactionPopupShowParams(dictionary: $0) }
@@ -170,6 +191,13 @@ class ReactionPopupAnchorView: ExpoView {
     longPressGesture?.isEnabled = parsedDragParams != nil
   }
 
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if let press = gestureRecognizer as? DragPress, exclusiveReactResponders(for: press.touch) == nil {
+      return false
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
   @objc private func handleTap() {
     guard gestureMode == "longPressDrag", dragSession == nil else { return }
     onTap()
@@ -180,8 +208,8 @@ class ReactionPopupAnchorView: ExpoView {
     let presenter = ReactionPopupOverlayPresenter.shared
     switch recognizer.state {
     case .began:
-      guard let params = recognizer.params else { return }
-      beginDrag(with: params, touch: recognizer.touch)
+      guard let params = recognizer.params, let touch = recognizer.touch else { return }
+      beginDrag(with: params, touch: touch)
     case .changed, .ended:
       guard let dragSession else { return }
       guard let window else {
@@ -202,11 +230,12 @@ class ReactionPopupAnchorView: ExpoView {
   }
 
   func beginDrag(with params: ReactionPopupShowParams, touch: UITouch?) {
-    guard gestureMode == "longPressDrag", parsedDragParams != nil, dragSession == nil else { return }
+    guard gestureMode == "longPressDrag", parsedDragParams != nil, dragSession == nil,
+          let responders = exclusiveReactResponders(for: touch) else { return }
     do {
       let presenter = ReactionPopupOverlayPresenter.shared
       dragSession = try presenter.showForDrag(params: params, from: self) { [weak self] action in
-        guard let self else { return }
+        guard let self, self.dragSession != nil else { return }
         self.dragSession = nil
         switch action {
         case .select(let id): self.onDragSelect(["id": id])
@@ -214,7 +243,10 @@ class ReactionPopupAnchorView: ExpoView {
         case nil: self.onDragDismiss()
         }
       }
-      cancelReactNativeResponders(for: touch)
+      for responder in responders {
+        responder.isEnabled = false
+        responder.isEnabled = true
+      }
     } catch {
       #if DEBUG
       print("[NativeReactionPopup] showForDrag failed: \(error)")
@@ -227,18 +259,20 @@ class ReactionPopupAnchorView: ExpoView {
     ReactionPopupOverlayPresenter.shared.cancelDrag(dragSession)
   }
 
-  private func cancelReactNativeResponders(for touch: UITouch?) {
-    // Fabric's root recognizer refuses prevention by a descendant. Reset just
-    // the active React responders so their JS Pressable receives cancellation.
+  private func exclusiveReactResponders(for touch: UITouch?) -> [UIGestureRecognizer]? {
+    // Resetting a React recognizer cancels every finger it tracks. Check the
+    // entire handoff before opening the popup or cancelling any Pressable.
+    var responders: [UIGestureRecognizer] = []
     for gesture in touch?.gestureRecognizers ?? [] where gesture.state == .began || gesture.state == .changed {
       switch NSStringFromClass(type(of: gesture)) {
       case "RCTSurfaceTouchHandler", "RCTSurfacePointerHandler", "RCTTouchHandler":
-        gesture.isEnabled = false
-        gesture.isEnabled = true
+        guard gesture.numberOfTouches == 1 else { return nil }
+        responders.append(gesture)
       default:
         break
       }
     }
+    return responders
   }
 
   private func refreshRegistration() {
