@@ -446,4 +446,22 @@ final class ReactionPopupContentViewTests: XCTestCase {
     wrapper.semanticContentAttribute = .forceLeftToRight
     XCTAssertEqual(ReactionPopupContentView.layoutDirection(following: anchor), .leftToRight)
   }
+
+
+  @MainActor
+  func testEntranceDelayRunsInLayerTime() throws {
+    let tray = try Tray()
+    tray.view.prepareForPresentation(reduceMotion: false)
+    tray.view.animateEntrance(reduceMotion: false, delay: 0.1)
+    for (number, stagger) in [(1, 0.0), (2, 0.18)] {
+      let layer = try tray.item(number).layer
+      let group = try XCTUnwrap(layer.animation(forKey: "reactionButton") as? CAAnimationGroup)
+      XCTAssertEqual(group.beginTime, 0)
+      for animation in group.animations ?? [] {
+        XCTAssertEqual(animation.beginTime, 0.1 + stagger, accuracy: 0.001)
+        XCTAssertEqual(animation.fillMode, .backwards)
+      }
+      XCTAssertEqual(group.duration, 0.1 + stagger + 0.18, accuracy: 0.001)
+    }
+  }
 }

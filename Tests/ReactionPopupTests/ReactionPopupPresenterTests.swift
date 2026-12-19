@@ -238,7 +238,7 @@ final class ReactionPopupPresenterTests: XCTestCase {
     }
     let overlay = try f.overlay()
     XCTAssertEqual(overlay.params.items.first?.id, "one")
-    XCTAssertEqual(overlay.trayView.isUserInteractionEnabled, true)
+    XCTAssertFalse(overlay.isDragging)
     f.presenter.dismiss()
     XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
     XCTAssertTrue(settled.isEmpty)
@@ -453,6 +453,54 @@ final class ReactionPopupPresenterTests: XCTestCase {
     next.layoutIfNeeded()
     XCTAssertEqual(next.trayView.center.x, f.anchor.center.x)
     XCTAssertEqual(next.trayView.frame.minY, f.anchor.frame.maxY + 8)
+  }
+
+  @MainActor
+  private func waitForTapMode(_ tray: UIView) async throws {
+    let deadline = Date().addingTimeInterval(2)
+    while !tray.isUserInteractionEnabled && Date() < deadline {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+  }
+
+  @MainActor
+  func testTapsWaitForTheOpenAnimationAndEntranceStartsInLayerTime() async throws {
+    try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "Reduce Motion has no entrance")
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items, "animation": ["openDurationMs": 200]])
+    var results: [String] = []
+    try f.presenter.show(params: params) { results.append($0["type"] as? String ?? "") }
+    let overlay = try f.overlay()
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    let group = try XCTUnwrap(f.button().layer.animation(forKey: "reactionButton") as? CAAnimationGroup)
+    XCTAssertEqual(try XCTUnwrap(group.animations?.first?.beginTime), 0.07, accuracy: 0.001)
+
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertTrue(results.isEmpty)
+  }
+
+  @MainActor
+  func testDragHoversBeforeTheTrayOpensAndConvertsToTapsAfterIt() async throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items, "animation": ["openDurationMs": 200]])
+    var events: [ReactionPopupContentView.Action?] = []
+    let id = try f.presenter.showForDrag(params: params, from: f.anchor) { events.append($0) }
+    let overlay = try f.overlay()
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    f.presenter.updateDragPosition(id, windowPoint: overlay.trayView.center)
+    XCTAssertEqual(overlay.trayView.hoveredAction, .select("2"))
+    f.presenter.endDrag(id, windowPoint: .zero)
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertTrue(events.isEmpty)
   }
 
   @MainActor

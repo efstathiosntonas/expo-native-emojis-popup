@@ -12,7 +12,6 @@ final class ReactionPopupOverlayView: UIView {
   private var hasOpened = false
   private(set) var isClosing = false
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
-  private var entranceWorkItem: DispatchWorkItem?
   private var hostObserver: CFRunLoopObserver?
   private(set) var hostCheckCount = 0
   private var lastAvailableBounds: CGRect?
@@ -132,24 +131,19 @@ final class ReactionPopupOverlayView: UIView {
       self.hasOpened = true
       self.updateBackdrop()
     }
-
-    let entranceWorkItem = DispatchWorkItem { [weak self] in
-      guard let self, !self.isClosing else { return }
-      self.trayView.animateEntrance(reduceMotion: self.reduceMotionEnabled)
-    }
-    self.entranceWorkItem = entranceWorkItem
-    DispatchQueue.main.asyncAfter(deadline: .now() + openDuration * 0.35, execute: entranceWorkItem)
+    trayView.animateEntrance(reduceMotion: reduceMotionEnabled, delay: openDuration * 0.35)
   }
 
   func enableTapMode() {
     isDragging = false
-    trayView.isUserInteractionEnabled = true
     trayView.accessibilityElementsHidden = false
     updateBackdrop()
   }
 
+  // Taps wait for the open animation, as on Android; a drag hovers by window point instead.
   private func updateBackdrop() {
     guard hasOpened, !isDragging, !isClosing else { return }
+    trayView.isUserInteractionEnabled = true
     backdropButton.isUserInteractionEnabled = params.dismissOnBackdropPress
     backdropButton.isAccessibilityElement = params.dismissOnBackdropPress
     Self.announce(.screenChanged, trayView)
@@ -162,8 +156,6 @@ final class ReactionPopupOverlayView: UIView {
     if isFirstResponder {
       resignFirstResponder()
     }
-    entranceWorkItem?.cancel()
-    entranceWorkItem = nil
     accessibilityElementsHidden = true
     backdropButton.isUserInteractionEnabled = false
     backdropButton.isAccessibilityElement = false

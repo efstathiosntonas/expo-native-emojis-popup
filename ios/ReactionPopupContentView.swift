@@ -190,7 +190,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     }
   }
 
-  func animateEntrance(reduceMotion: Bool) {
+  func animateEntrance(reduceMotion: Bool, delay startDelay: TimeInterval = 0) {
     guard !reduceMotion else {
       return
     }
@@ -200,7 +200,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
     // A drag may have already revealed several buttons before the deferred entrance.
     for (index, button) in orderedButtons.prefix(Self.maxAnimatedButtons).enumerated() where button.alpha == 0 {
-      let delay = min(Self.maxStaggerDelay, params.animation.itemStagger * Double(index))
+      let delay = startDelay + min(Self.maxStaggerDelay, params.animation.itemStagger * Double(index))
 
       // One keyframe animation, so the 0.88 start is not hidden behind a second scale animation.
       let scale = CAKeyframeAnimation(keyPath: "transform.scale")
