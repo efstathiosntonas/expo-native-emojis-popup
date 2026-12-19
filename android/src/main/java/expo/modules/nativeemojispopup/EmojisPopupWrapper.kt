@@ -8,7 +8,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import androidx.core.view.ancestors
 import com.facebook.react.uimanager.RootView
 import expo.modules.kotlin.AppContext
@@ -72,7 +71,7 @@ class EmojisPopupWrapper(
   private class Press(down: MotionEvent, var params: ReactionPopupShowParams?) {
     val startX = down.rawX
     val startY = down.rawY
-    val deadline = down.downTime + LONG_PRESS_TIMEOUT
+    val deadline = down.eventTime + LONG_PRESS_TIMEOUT
     var latest = MotionEvent.obtainNoHistory(down)
     // Once the child has been cancelled this stream is ours, even if the tray closes.
     var ownsStream = false
@@ -83,7 +82,9 @@ class EmojisPopupWrapper(
   // The token outlives the touch if an outside release converts the popup to taps.
   private var dragToken: ReactionPopupPresenter.DragToken? = null
   private val mainHandler = Handler(Looper.getMainLooper())
-  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+  private val holdSlop = dp(HOLD_SLOP_DP)
+  private var streamPointer = -1
+  private var streamDownTime = 0L
   private var registeredAnchorId: String? = null
 
   private val longPressRunnable = Runnable { press?.let { startHold(it, it.latest) } }
@@ -92,6 +93,7 @@ class EmojisPopupWrapper(
     val params = current.params ?: return
     current.params = null // A failed attempt must not be retried on UP.
     mainHandler.removeCallbacks(longPressRunnable)
+    if (anotherPointerIsDown()) return
     dragToken = ReactionPopupPresenter.showForDrag(
       appContext.currentActivity, params, this,
     ) { action -> onDragComplete(params.anchorId, action) } ?: return
@@ -106,6 +108,27 @@ class EmojisPopupWrapper(
       cancel.recycle()
     }
     parent?.requestDisallowInterceptTouchEvent(true)
+  }
+
+  // Each wrapper sees only its own split stream, so compare streams across the window.
+  private fun anotherPointerIsDown(): Boolean = synchronized(activeStreams) {
+    activeStreams.any {
+      it !== this && it.rootView === rootView && it.streamDownTime == streamDownTime &&
+        it.streamPointer != streamPointer
+    }
+  }
+
+  private fun trackStream(down: MotionEvent) = synchronized(activeStreams) {
+    activeStreams.removeAll {
+      !it.isAttachedToWindow || (it.rootView === rootView && it.streamDownTime != down.downTime)
+    }
+    streamPointer = down.getPointerId(0)
+    streamDownTime = down.downTime
+    activeStreams.add(this)
+  }
+
+  private fun untrackStream() = synchronized(activeStreams) {
+    activeStreams.remove(this)
   }
 
   private fun cancelReactTouch(current: Press, cancel: MotionEvent) {
@@ -151,6 +174,18 @@ class EmojisPopupWrapper(
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    val action = event.actionMasked
+    if (action == MotionEvent.ACTION_DOWN) trackStream(event)
+    val handled = dispatchPress(event)
+    if ((action == MotionEvent.ACTION_DOWN && !handled) ||
+      action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+    ) {
+      untrackStream()
+    }
+    return handled
+  }
+
+  private fun dispatchPress(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
       cancelTouch()
       if (gestureMode == DRAG_MODE) press = Press(event, gestureProps.params)
@@ -159,7 +194,7 @@ class EmojisPopupWrapper(
     val current = press ?: return super.dispatchTouchEvent(event)
     val dx = event.rawX - current.startX
     val dy = event.rawY - current.startY
-    val moved = dx * dx + dy * dy > touchSlop * touchSlop
+    val moved = dx * dx + dy * dy > holdSlop * holdSlop
     if (current.params != null && !moved && event.eventTime >= current.deadline &&
       (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_MOVE)
     ) {
@@ -259,6 +294,7 @@ class EmojisPopupWrapper(
 
   override fun onDetachedFromWindow() {
     cancelTouch()
+    untrackStream()
     unregisterCurrentAnchor()
     super.onDetachedFromWindow()
   }
@@ -290,7 +326,9 @@ class EmojisPopupWrapper(
   companion object {
     private const val DRAG_MODE = "longPressDrag"
     private const val LONG_PRESS_TIMEOUT = 350L
+    private const val HOLD_SLOP_DP = 20f
     private val anchorsById = mutableMapOf<String, MutableList<WeakReference<EmojisPopupWrapper>>>()
+    private val activeStreams = mutableSetOf<EmojisPopupWrapper>()
 
     internal fun anchorView(anchorId: String): EmojisPopupWrapper? =
       synchronized(anchorsById) {
