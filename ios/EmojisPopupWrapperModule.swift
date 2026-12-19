@@ -21,7 +21,7 @@ public class EmojisPopupWrapperModule: Module {
       }
 
       Prop("dragParams") { (view: ReactionPopupAnchorView, params: [String: Any]?) in
-        view.dragParams = params
+        view.updateDragParams(params)
       }
     }
   }

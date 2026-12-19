@@ -9,17 +9,25 @@ final class ReactionPopupContentViewTests: XCTestCase {
     let view: ReactionPopupContentView
     let scroll: UIScrollView
 
-    init() throws {
-      let params = try ReactionPopupShowParams(dictionary: [
+    init(
+      ids: [String] = (1...8).map(String.init),
+      gap: Int = 0,
+      width: CGFloat = 260,
+      selectedId: String? = nil,
+      onAction: @escaping (ReactionPopupContentView.Action) -> Void = { _ in }
+    ) throws {
+      var dictionary: [String: Any] = [
         "anchorId": "test",
-        "items": (1...8).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] },
-        "style": ["gap": 0, "itemSize": 42, "hoverScale": 2, "hoverTranslationY": 14],
+        "items": ids.enumerated().map { ["id": $0.element, "emoji": "👍", "emoji_name": "Item \($0.offset + 1)"] },
+        "style": ["gap": gap, "itemSize": 42, "hoverScale": 2, "hoverTranslationY": 14],
         "animation": ["itemStaggerMs": 250],
         "plusEnabled": true
-      ])
+      ]
+      dictionary["selectedId"] = selectedId
+      let params = try ReactionPopupShowParams(dictionary: dictionary)
       window = UIWindow()
-      view = ReactionPopupContentView(params: params) { _ in }
-      view.frame = CGRect(x: 0, y: 200, width: 260, height: 62)
+      view = ReactionPopupContentView(params: params, actionHandler: onAction)
+      view.frame = CGRect(x: 0, y: 200, width: width, height: 62)
       window.addSubview(view)
       view.layoutIfNeeded()
       scroll = try XCTUnwrap(view.subviews.flatMap(\.subviews).compactMap { $0 as? UIScrollView }.first)
@@ -37,13 +45,117 @@ final class ReactionPopupContentViewTests: XCTestCase {
       try XCTUnwrap(view.subviews.first { $0.subviews.contains { $0 is UILabel } })
     }
 
-    func hover(_ button: UIButton) -> String? {
+    func hover(_ button: UIButton) -> ReactionPopupContentView.Action? {
       hover(at: button.center)
     }
 
-    func hover(at point: CGPoint) -> String? {
+    func hover(at point: CGPoint) -> ReactionPopupContentView.Action? {
       view.updateHover(at: scroll.convert(point, to: window))
     }
+  }
+
+  @MainActor
+  func testHoverOnlyUsesVisiblePortionOfScrolledTargets() throws {
+    let tray = try Tray()
+    defer { tray.view.clearHover() }
+    XCTAssertEqual(tray.hover(at: CGPoint(x: 259, y: 31)), .select("6"))
+    XCTAssertNil(tray.hover(at: CGPoint(x: 261, y: 31)))
+    XCTAssertNil(tray.hover(try tray.item(7)))
+
+    tray.scroll.contentOffset.x = 54
+    XCTAssertNil(tray.hover(try tray.item(1)))
+    XCTAssertEqual(tray.hover(at: CGPoint(x: 55, y: 31)), .select("2"))
+    XCTAssertEqual(tray.hover(try tray.item(7)), .select("7"))
+  }
+
+  @MainActor
+  func testRealHitsBeatOverlappingToleranceAndGapsUseNearestCenter() throws {
+    let touching = try Tray()
+    XCTAssertEqual(touching.hover(at: CGPoint(x: 56, y: 31)), .select("2"))
+
+    let spaced = try Tray(gap: 4)
+    XCTAssertEqual(spaced.hover(at: CGPoint(x: 55, y: 31)), .select("1"))
+    XCTAssertEqual(spaced.hover(at: CGPoint(x: 57, y: 31)), .select("2"))
+  }
+
+  @MainActor
+  func testVerticalDepartureStopsHorizontalEdgeScrolling() async throws {
+    let tray = try Tray()
+    defer { tray.view.clearHover() }
+    let edge = CGPoint(x: tray.scroll.bounds.maxX + 5, y: 31)
+    XCTAssertNil(tray.hover(at: edge))
+    for _ in 0..<50 where tray.scroll.contentOffset.x == 0 {
+      try await Task.sleep(nanoseconds: 10_000_000)
+    }
+    let offset = tray.scroll.contentOffset.x
+    XCTAssertGreaterThan(offset, 0)
+    XCTAssertNil(tray.hover(at: CGPoint(x: tray.scroll.bounds.maxX + 5, y: -100)))
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(tray.scroll.contentOffset.x, offset)
+
+    XCTAssertNil(tray.hover(at: CGPoint(x: tray.scroll.bounds.minX - 5, y: 200)))
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(tray.scroll.contentOffset.x, offset)
+  }
+
+  @MainActor
+  func testPlusLikeIDAndPlusButtonHaveDistinctActionsAndLabels() throws {
+    var events: [ReactionPopupContentView.Action] = []
+    let tray = try Tray(ids: ["__plus__"]) { events.append($0) }
+    let item = try tray.item(1)
+    let plus = try tray.button(named: "More reactions")
+    let label = try tray.hoverLabel()
+    XCTAssertEqual(tray.hover(item), .select("__plus__"))
+    XCTAssertEqual(label.alpha, 1)
+    XCTAssertEqual(label.subviews.compactMap { ($0 as? UILabel)?.text }.first, "Item 1")
+    item.sendActions(for: .touchUpInside)
+    XCTAssertEqual(tray.hover(plus), .plus)
+    XCTAssertEqual(label.alpha, 0)
+    plus.sendActions(for: .touchUpInside)
+    XCTAssertEqual(events, [.select("__plus__"), .plus])
+  }
+
+  @MainActor
+  func testDeselectingRestoresNormalBackground() throws {
+    let tray = try Tray(ids: ["1", " 1 "], selectedId: " 1 ")
+    let normal = try tray.item(1)
+    let selected = try tray.item(2)
+    XCTAssertFalse(normal.isSelected)
+    XCTAssertTrue(selected.isSelected)
+    XCTAssertNotEqual(normal.backgroundColor, selected.backgroundColor)
+    selected.isSelected = false
+    XCTAssertEqual(normal.backgroundColor, selected.backgroundColor)
+  }
+
+  @MainActor
+  func testOffscreenButtonsStartAtRestAndBecomeTappableOnFastScroll() throws {
+    let tray = try Tray(ids: (1...100).map(String.init))
+    tray.view.prepareForPresentation(reduceMotion: false)
+    let seventh = try tray.item(7)
+    let last = try tray.item(100)
+    XCTAssertEqual(try tray.item(6).alpha, 0)
+    XCTAssertEqual(seventh.alpha, 1)
+    XCTAssertEqual(last.alpha, 1)
+    tray.view.animateEntrance(reduceMotion: false)
+    tray.scroll.contentOffset.x = tray.scroll.contentSize.width - tray.scroll.bounds.width
+    XCTAssertTrue(CATransform3DIsIdentity(last.layer.transform))
+    XCTAssertTrue(last.point(inside: CGPoint(x: 21, y: 21), with: nil))
+    XCTAssertEqual(tray.hover(last), .select("100"))
+  }
+
+  @MainActor
+  func testEntranceLimitsAnimationCountAndStaggerOnWideScreens() throws {
+    let tray = try Tray(ids: (1...20).map(String.init), width: 1024)
+    tray.view.prepareForPresentation(reduceMotion: false)
+    let animated = try tray.item(16)
+    XCTAssertEqual(animated.alpha, 0)
+    XCTAssertEqual(try tray.item(17).alpha, 1)
+    tray.view.animateEntrance(reduceMotion: false)
+    let groups = (animated.layer.animationKeys() ?? []).compactMap {
+      animated.layer.animation(forKey: $0) as? CAAnimationGroup
+    }
+    let delay = try XCTUnwrap(groups.first?.animations?.first?.beginTime)
+    XCTAssertEqual(delay, 0.18, accuracy: 0.001)
   }
 
   @MainActor
@@ -51,14 +163,14 @@ final class ReactionPopupContentViewTests: XCTestCase {
     let tray = try Tray()
     let item = try tray.item(5)
     tray.scroll.contentOffset.x = 70
-    XCTAssertEqual(tray.hover(item), "5")
+    XCTAssertEqual(tray.hover(item), .select("5"))
     let label = try tray.hoverLabel()
     XCTAssertEqual(label.alpha, 1)
     XCTAssertEqual(label.center.x, item.center.x - 70, accuracy: 0.01)
 
     tray.scroll.contentOffset.x += 10
     XCTAssertEqual(label.center.x, item.center.x - 80, accuracy: 0.01)
-    XCTAssertEqual(tray.view.hoveredItemId, "5")
+    XCTAssertEqual(tray.view.hoveredAction, .select("5"))
   }
 
   @MainActor
@@ -66,13 +178,13 @@ final class ReactionPopupContentViewTests: XCTestCase {
     let tray = try Tray()
     let item = try tray.item(3)
     let label = try tray.hoverLabel()
-    XCTAssertEqual(tray.hover(item), "3")
+    XCTAssertEqual(tray.hover(item), .select("3"))
     XCTAssertEqual(label.alpha, 1)
 
     tray.scroll.contentOffset.x = item.center.x + 1
     XCTAssertTrue(label.isHidden)
     XCTAssertEqual(label.alpha, 0)
-    XCTAssertEqual(tray.view.hoveredItemId, "3")
+    XCTAssertEqual(tray.view.hoveredAction, .select("3"))
     tray.scroll.contentOffset.x = 40
     XCTAssertFalse(label.isHidden)
     XCTAssertEqual(label.alpha, 1)
@@ -81,16 +193,10 @@ final class ReactionPopupContentViewTests: XCTestCase {
 
   @MainActor
   func testAccessibilityActivationBypassesTheTapGateExactlyOnce() throws {
-    let tray = try Tray()
+    var events: [ReactionPopupContentView.Action] = []
+    let tray = try Tray { events.append($0) }
     let item = try tray.item(3)
     let plus = try tray.button(named: "More reactions")
-    var events: [String] = []
-    tray.view.actionHandler = { action in
-      switch action {
-      case .select(let id): events.append(id)
-      case .plus: events.append("plus")
-      }
-    }
 
     tray.view.prepareForPresentation(reduceMotion: false)
     let center = CGPoint(x: item.bounds.midX, y: item.bounds.midY)
@@ -98,9 +204,10 @@ final class ReactionPopupContentViewTests: XCTestCase {
     XCTAssertTrue(item.accessibilityActivate())
     tray.view.animateEntrance(reduceMotion: false)
     XCTAssertTrue(plus.accessibilityActivate())
-    item.isEnabled = false
+    tray.view.disableActions()
     XCTAssertFalse(item.accessibilityActivate())
-    XCTAssertEqual(events, ["3", "plus"])
+    XCTAssertFalse(plus.accessibilityActivate())
+    XCTAssertEqual(events, [.select("3"), .plus])
   }
 
   @MainActor
@@ -110,8 +217,8 @@ final class ReactionPopupContentViewTests: XCTestCase {
     let previous = try tray.item(4)
     let active = try tray.item(3)
     let resting = try tray.item(5)
-    XCTAssertEqual(tray.hover(previous), "4")
-    XCTAssertEqual(tray.hover(active), "3")
+    XCTAssertEqual(tray.hover(previous), .select("4"))
+    XCTAssertEqual(tray.hover(active), .select("3"))
 
     let animations = (previous.layer.animationKeys() ?? []).compactMap { previous.layer.animation(forKey: $0) }
     let group = try XCTUnwrap(animations.compactMap { $0 as? CAAnimationGroup }.first)
@@ -126,7 +233,7 @@ final class ReactionPopupContentViewTests: XCTestCase {
     XCTAssertEqual(group.duration, spring.duration)
     XCTAssertEqual(previous.layer.zPosition, resting.layer.zPosition)
 
-    XCTAssertEqual(tray.hover(previous), "4")
+    XCTAssertEqual(tray.hover(previous), .select("4"))
     XCTAssertGreaterThan(previous.layer.zPosition, active.layer.zPosition)
   }
 
@@ -136,8 +243,8 @@ final class ReactionPopupContentViewTests: XCTestCase {
     tray.view.prepareForPresentation(reduceMotion: false)
     let first = try tray.item(2)
     let current = try tray.item(3)
-    XCTAssertEqual(tray.hover(first), "2")
-    XCTAssertEqual(tray.hover(current), "3")
+    XCTAssertEqual(tray.hover(first), .select("2"))
+    XCTAssertEqual(tray.hover(current), .select("3"))
     XCTAssertEqual(first.alpha, 1)
     XCTAssertEqual(current.alpha, 1)
     XCTAssertEqual(try tray.item(4).alpha, 0)
@@ -167,7 +274,7 @@ final class ReactionPopupContentViewTests: XCTestCase {
     tray.view.prepareForPresentation(reduceMotion: false)
     tray.view.animateEntrance(reduceMotion: false)
     XCTAssertTrue(hasFade(button.layer))
-    XCTAssertEqual(tray.hover(button), "3")
+    XCTAssertEqual(tray.hover(button), .select("3"))
     XCTAssertEqual(button.alpha, 1)
     XCTAssertFalse(hasFade(button.layer))
     XCTAssertTrue(hasFade(neighbor.layer))
@@ -178,13 +285,13 @@ final class ReactionPopupContentViewTests: XCTestCase {
     let tray = try Tray()
     let button = try tray.item(4)
     let center = button.center
-    XCTAssertEqual(tray.hover(button), "4")
+    XCTAssertEqual(tray.hover(button), .select("4"))
     tray.view.bounds.size.width += 20
     tray.view.layoutIfNeeded()
     tray.view.clearHover()
     XCTAssertEqual(button.bounds.size, CGSize(width: 42, height: 42))
     XCTAssertEqual(button.center, center)
-    XCTAssertEqual(tray.hover(at: center), "4")
+    XCTAssertEqual(tray.hover(at: center), .select("4"))
   }
 
   @MainActor
@@ -192,9 +299,9 @@ final class ReactionPopupContentViewTests: XCTestCase {
     let tray = try Tray()
     let first = try tray.item(3)
     let next = try tray.item(4)
-    XCTAssertEqual(tray.hover(first), "3")
+    XCTAssertEqual(tray.hover(first), .select("3"))
     XCTAssertGreaterThan(first.layer.zPosition, next.layer.zPosition)
-    XCTAssertEqual(tray.hover(next), "4")
+    XCTAssertEqual(tray.hover(next), .select("4"))
     XCTAssertGreaterThan(next.layer.zPosition, first.layer.zPosition)
     tray.view.clearHover()
     XCTAssertEqual(next.layer.zPosition, first.layer.zPosition)
