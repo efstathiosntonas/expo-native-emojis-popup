@@ -2,52 +2,48 @@ import UIKit
 
 @MainActor
 final class ReactionPopupOverlayView: UIView {
-  private let params: ReactionPopupShowParams
-  private let anchorFrame: CGRect
-  private let backdropButton = UIButton(type: .custom)
+  let params: ReactionPopupShowParams
+  private(set) weak var anchor: ReactionPopupAnchorView?
   let trayView: ReactionPopupContentView
-  private var dismissHandler: () -> Void
+  private let backdropButton = UIButton(type: .custom)
+  private let onHostLost: () -> Void
+  private(set) var isDragging = true
+  private var hasOpened = false
+  private var isClosing = false
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
   private var entranceWorkItem: DispatchWorkItem?
+  private var geometryLink: CADisplayLink?
+  private var lastAvailableBounds: CGRect?
+  private var dismissalCompletion: (() -> Void)?
 
   init(
     params: ReactionPopupShowParams,
-    anchorFrame: CGRect,
-    onSelect: @escaping (String) -> Void,
-    onPlus: @escaping () -> Void,
-    onDismiss: @escaping () -> Void
+    anchor: ReactionPopupAnchorView,
+    onAction: @escaping (ReactionPopupContentView.Action?) -> Void,
+    onHostLost: @escaping () -> Void
   ) {
     self.params = params
-    self.anchorFrame = anchorFrame
-    dismissHandler = onDismiss
-    trayView = ReactionPopupContentView(params: params) { action in
-      switch action {
-      case let .select(id):
-        onSelect(id)
-      case .plus:
-        onPlus()
-      }
-    }
+    self.anchor = anchor
+    self.onHostLost = onHostLost
+    trayView = ReactionPopupContentView(params: params) { onAction($0) }
 
     super.init(frame: .zero)
 
     backgroundColor = .clear
     isOpaque = false
     accessibilityViewIsModal = true
+    trayView.isUserInteractionEnabled = false
+    trayView.accessibilityElementsHidden = true
 
     backdropButton.backgroundColor = params.style.backdropColor
     backdropButton.isUserInteractionEnabled = false
+    backdropButton.isAccessibilityElement = false
+    backdropButton.accessibilityLabel = "Dismiss reactions"
+    backdropButton.accessibilityHint = "Dismisses the reaction popup"
     backdropButton.addAction(UIAction { [weak self] _ in
-      self?.dismissHandler()
+      guard self?.backdropButton.isUserInteractionEnabled == true else { return }
+      onAction(nil)
     }, for: .touchUpInside)
-    if params.dismissOnBackdropPress {
-      backdropButton.isAccessibilityElement = true
-      backdropButton.accessibilityLabel = "Dismiss reactions"
-      backdropButton.accessibilityHint = "Dismisses the reaction popup"
-      backdropButton.accessibilityTraits = [.button]
-    } else {
-      backdropButton.isAccessibilityElement = false
-    }
 
     addSubview(backdropButton)
     addSubview(trayView)
@@ -58,15 +54,36 @@ final class ReactionPopupOverlayView: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard window == nil else { return }
+    if !isClosing {
+      onHostLost()
+    }
+    completeDismissal()
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     backdropButton.frame = bounds
-    trayView.frame = resolvedTrayFrame()
+    if !isClosing {
+      updateGeometry()
+    }
   }
 
   func present() {
     setNeedsLayout()
     layoutIfNeeded()
+
+    // An ancestor scroll or transform can move the anchor without laying out
+    // this window-level sibling. Track only while the popup is on screen.
+    let link = CADisplayLink(target: self, selector: #selector(checkHost(_:)))
+    link.preferredFramesPerSecond = 30
+    link.add(to: .main, forMode: .common)
+    geometryLink = link
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(checkHost(_:)), name: UIWindow.didBecomeHiddenNotification, object: window
+    )
 
     backdropButton.alpha = 0
     trayView.alpha = 0
@@ -89,38 +106,53 @@ final class ReactionPopupOverlayView: UIView {
       trayView.alpha = 1
       trayView.transform = .identity
     } completion: { [weak self] _ in
-      guard let self else {
-        return
-      }
-      self.backdropButton.isUserInteractionEnabled = self.params.dismissOnBackdropPress
-      UIAccessibility.post(notification: .screenChanged, argument: self.trayView)
+      guard let self, !self.isClosing else { return }
+      self.hasOpened = true
+      self.updateBackdrop()
     }
 
     let entranceWorkItem = DispatchWorkItem { [weak self] in
-      guard let self else { return }
+      guard let self, !self.isClosing else { return }
       self.trayView.animateEntrance(reduceMotion: self.reduceMotionEnabled)
     }
     self.entranceWorkItem = entranceWorkItem
     DispatchQueue.main.asyncAfter(deadline: .now() + openDuration * 0.35, execute: entranceWorkItem)
   }
 
-  func enableInteractiveDismiss(_ handler: @escaping () -> Void) {
-    dismissHandler = handler
-    backdropButton.isUserInteractionEnabled = true
-    backdropButton.isAccessibilityElement = true
-    backdropButton.accessibilityLabel = "Dismiss reactions"
-    backdropButton.accessibilityHint = "Dismisses the reaction popup"
-    backdropButton.accessibilityTraits = [.button]
+  func enableTapMode() {
+    isDragging = false
+    trayView.isUserInteractionEnabled = true
+    trayView.accessibilityElementsHidden = false
+    updateBackdrop()
   }
 
-  func dismiss(animated: Bool, completion: @escaping () -> Void) {
+  private func updateBackdrop() {
+    guard hasOpened, !isDragging, !isClosing else { return }
+    backdropButton.isUserInteractionEnabled = params.dismissOnBackdropPress
+    backdropButton.isAccessibilityElement = params.dismissOnBackdropPress
+    UIAccessibility.post(notification: .screenChanged, argument: trayView)
+  }
+
+  func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
+    isClosing = true
+    dismissalCompletion = completion
+    geometryLink?.invalidate()
+    geometryLink = nil
+    NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeHiddenNotification, object: nil)
     entranceWorkItem?.cancel()
     entranceWorkItem = nil
+    accessibilityElementsHidden = true
     backdropButton.isUserInteractionEnabled = false
+    backdropButton.isAccessibilityElement = false
+    trayView.isUserInteractionEnabled = false
+    trayView.disableActions()
 
+    guard window != nil else {
+      completeDismissal()
+      return
+    }
     guard animated else {
       removeFromSuperview()
-      completion()
       return
     }
 
@@ -133,73 +165,82 @@ final class ReactionPopupOverlayView: UIView {
       trayView.alpha = 0
     } completion: { [weak self] _ in
       self?.removeFromSuperview()
-      completion()
     }
   }
 
-  private func resolvedTrayFrame() -> CGRect {
-    let safeAreaFrame = bounds
-      .inset(by: safeAreaInsets)
-      .insetBy(dx: params.edgePadding, dy: params.edgePadding)
-    let traySize = trayView.preferredContentSize(maxWidth: max(0, safeAreaFrame.width))
-    let x: CGFloat
+  private func completeDismissal() {
+    let completion = dismissalCompletion
+    dismissalCompletion = nil
+    completion?()
+  }
+
+  static func availableBounds(in window: UIWindow, params: ReactionPopupShowParams) -> CGRect? {
+    let safe = window.bounds.inset(by: window.safeAreaInsets)
+    let style = params.style
+    guard safe.size.width - 2 * params.edgePadding >= style.itemSize + 2 * style.paddingHorizontal,
+          safe.size.height - 2 * params.edgePadding >= style.itemSize + 2 * style.paddingVertical else {
+      return nil
+    }
+    return safe.insetBy(dx: params.edgePadding, dy: params.edgePadding)
+  }
+
+  @objc private func checkHost(_ sender: Any) {
+    if !isClosing && !updateGeometry() {
+      onHostLost()
+    }
+  }
+
+  @discardableResult
+  private func updateGeometry() -> Bool {
+    guard let window, !window.isHidden,
+          let anchor, anchor.anchorId == params.anchorId,
+          let anchorFrame = anchor.measurableFrame(in: window),
+          let area = Self.availableBounds(in: window, params: params) else { return false }
+    let frame = resolvedTrayFrame(anchorFrame: anchorFrame, area: area)
+    let center = convert(CGPoint(x: frame.midX, y: frame.midY), from: window)
+    guard trayView.bounds.size != frame.size || trayView.center != center || lastAvailableBounds != area else {
+      return true
+    }
+    lastAvailableBounds = area
+    if trayView.bounds.size != frame.size {
+      trayView.bounds.size = frame.size
+    }
+    if trayView.center != center {
+      trayView.center = center
+    }
+    if isDragging {
+      trayView.layoutIfNeeded()
+      trayView.refreshHover()
+    }
+    return true
+  }
+
+  private func resolvedTrayFrame(anchorFrame: CGRect, area: CGRect) -> CGRect {
+    let size = trayView.preferredContentSize(maxWidth: area.width)
     if params.centerOnScreen {
-      x = max(safeAreaFrame.minX, (bounds.width - traySize.width) / 2)
-    } else {
-      x = min(
-        max(anchorFrame.midX - (traySize.width / 2), safeAreaFrame.minX),
-        max(safeAreaFrame.minX, safeAreaFrame.maxX - traySize.width)
+      return CGRect(
+        x: area.midX - size.width / 2, y: area.midY - size.height / 2,
+        width: size.width, height: size.height
       )
     }
 
     let spacing: CGFloat = 8
-    let availableAbove = anchorFrame.minY - safeAreaFrame.minY
-    let availableBelow = safeAreaFrame.maxY - anchorFrame.maxY
-    let fitsAbove = availableAbove >= traySize.height + spacing
-    let fitsBelow = availableBelow >= traySize.height + spacing
-
-    let placement: ReactionPopupResolvedPlacement
-    switch params.preferredPlacement {
-    case .above:
-      if fitsAbove {
-        placement = .above
-      } else if fitsBelow {
-        placement = .below
-      } else {
-        placement = availableAbove >= availableBelow ? .above : .below
-      }
-    case .below:
-      if fitsBelow {
-        placement = .below
-      } else if fitsAbove {
-        placement = .above
-      } else {
-        placement = availableAbove >= availableBelow ? .above : .below
-      }
-    case .auto:
-      if fitsAbove {
-        placement = .above
-      } else if fitsBelow {
-        placement = .below
-      } else {
-        placement = availableAbove >= availableBelow ? .above : .below
-      }
+    let above = anchorFrame.minY - area.minY
+    let below = area.maxY - anchorFrame.maxY
+    let fitsAbove = above >= size.height + spacing
+    let fitsBelow = below >= size.height + spacing
+    let placeAbove: Bool
+    if fitsAbove && fitsBelow {
+      placeAbove = params.preferredPlacement != .below
+    } else {
+      placeAbove = above >= below
     }
-
-    let y: CGFloat
-    switch placement {
-    case .above:
-      y = max(
-        safeAreaFrame.minY,
-        min(anchorFrame.minY - spacing - traySize.height, safeAreaFrame.maxY - traySize.height)
-      )
-    case .below:
-      y = max(
-        safeAreaFrame.minY,
-        min(anchorFrame.maxY + spacing, safeAreaFrame.maxY - traySize.height)
-      )
-    }
-
-    return CGRect(origin: CGPoint(x: x, y: y), size: traySize)
+    let x = anchorFrame.midX - size.width / 2
+    let y = placeAbove ? anchorFrame.minY - spacing - size.height : anchorFrame.maxY + spacing
+    return CGRect(
+      x: min(max(x, area.minX), area.maxX - size.width),
+      y: min(max(y, area.minY), area.maxY - size.height),
+      width: size.width, height: size.height
+    )
   }
 }

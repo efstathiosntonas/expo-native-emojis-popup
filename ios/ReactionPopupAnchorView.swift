@@ -1,68 +1,62 @@
 import ExpoModulesCore
-import Foundation
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
-private final class ReactionPopupAnchorRegistry {
-  static let shared = ReactionPopupAnchorRegistry()
-
-  private final class WeakAnchorReference {
+@MainActor
+private enum ReactionPopupAnchorRegistry {
+  private struct WeakAnchor {
     weak var view: ReactionPopupAnchorView?
+  }
 
-    init(_ view: ReactionPopupAnchorView) {
-      self.view = view
+  private static var anchorsById: [String: [WeakAnchor]] = [:]
+
+  static func anchorView(for id: String) -> ReactionPopupAnchorView? {
+    prune(id)
+    return anchorsById[id]?.last?.view
+  }
+
+  static func register(_ view: ReactionPopupAnchorView, for id: String) {
+    prune(id, removing: view)
+    anchorsById[id, default: []].append(WeakAnchor(view: view))
+  }
+
+  static func prune(_ id: String, removing view: ReactionPopupAnchorView? = nil) {
+    anchorsById[id]?.removeAll { $0.view == nil || $0.view === view }
+    if anchorsById[id]?.isEmpty == true {
+      anchorsById[id] = nil
     }
-  }
-
-  private let lock = NSLock()
-  private var anchorsById: [String: [WeakAnchorReference]] = [:]
-
-  private init() {}
-
-  func anchorView(for anchorId: String) -> ReactionPopupAnchorView? {
-    lock.lock()
-    defer { lock.unlock() }
-    return cleanedLiveViews(for: anchorId).last
-  }
-
-  func register(anchorId: String, view: ReactionPopupAnchorView) {
-    lock.lock()
-    defer { lock.unlock() }
-
-    var liveViews = cleanedLiveViews(for: anchorId)
-    liveViews.removeAll { $0 === view }
-    liveViews.append(view)
-    anchorsById[anchorId] = liveViews.map(WeakAnchorReference.init)
-  }
-
-  func unregister(anchorId: String, matching view: ReactionPopupAnchorView) {
-    lock.lock()
-    defer { lock.unlock() }
-
-    var liveViews = cleanedLiveViews(for: anchorId)
-    liveViews.removeAll { $0 === view }
-
-    if liveViews.isEmpty {
-      anchorsById.removeValue(forKey: anchorId)
-    } else {
-      anchorsById[anchorId] = liveViews.map(WeakAnchorReference.init)
-    }
-  }
-
-  private func cleanedLiveViews(for anchorId: String) -> [ReactionPopupAnchorView] {
-    let liveViews = (anchorsById[anchorId] ?? []).compactMap(\.view)
-
-    if liveViews.isEmpty {
-      anchorsById.removeValue(forKey: anchorId)
-    } else {
-      anchorsById[anchorId] = liveViews.map(WeakAnchorReference.init)
-    }
-
-    return liveViews
   }
 }
 
 class ReactionPopupAnchorView: ExpoView {
+  private final class DragPress: UILongPressGestureRecognizer {
+    private(set) weak var touch: UITouch?
+    private(set) var params: ReactionPopupShowParams?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+      if touch == nil {
+        touch = touches.first
+        params = (view as? ReactionPopupAnchorView)?.parsedDragParams
+      }
+      super.touchesBegan(touches, with: event)
+    }
+
+    override func reset() {
+      super.reset()
+      touch = nil
+      params = nil
+    }
+  }
+
   var anchorId: String = "" {
+    willSet {
+      guard anchorId != newValue else { return }
+      // Fabric may already be routing events to the replacement row. Retire
+      // our token before the presenter invokes the old native completion.
+      dragSession = nil
+      ReactionPopupOverlayPresenter.shared.anchorWillRebind(self)
+      resetRecognizers()
+    }
     didSet {
       refreshRegistration()
     }
@@ -70,29 +64,57 @@ class ReactionPopupAnchorView: ExpoView {
 
   var gestureMode: String = "none" {
     didSet {
-      updateGestureRecognizer()
+      guard oldValue != gestureMode else { return }
+      updateRecognizers()
     }
   }
 
-  var dragParams: [String: Any]? {
-    didSet {
-      parsedDragParams = dragParams.flatMap { try? ReactionPopupShowParams(dictionary: $0) }
-    }
-  }
-
-  private let onDragSelect = EventDispatcher()
-  private let onDragPlus = EventDispatcher()
-  private let onDragDismiss = EventDispatcher()
-  private let onTap = EventDispatcher()
+  let onDragSelect = EventDispatcher()
+  let onDragPlus = EventDispatcher()
+  let onDragDismiss = EventDispatcher()
+  let onTap = EventDispatcher()
 
   private var parsedDragParams: ReactionPopupShowParams?
-  private var longPressGesture: UILongPressGestureRecognizer?
+  private var longPressGesture: DragPress?
+  private var tapGesture: UITapGestureRecognizer?
   private var registeredAnchorId: String?
-  private var isDragActive = false
+  private var dragSession: UUID?
+
+  // Expo can deliver these before anchorId in the same update. Apply them
+  // after binding the row so cancellation always belongs to the right owner.
+  enum GestureProp {
+    case mode(String)
+    case params([String: Any]?)
+  }
+  var pendingGestureProps: [GestureProp] = []
+
+  func applyGestureProps() {
+    for prop in pendingGestureProps {
+      switch prop {
+      case .mode(let mode): gestureMode = mode
+      case .params(let params): updateDragParams(params)
+      }
+    }
+    pendingGestureProps.removeAll(keepingCapacity: true)
+  }
+
+  func updateDragParams(_ params: [String: Any]?) {
+    parsedDragParams = params.flatMap { try? ReactionPopupShowParams(dictionary: $0) }
+    if parsedDragParams == nil {
+      cancelDrag()
+    }
+    let enabled = parsedDragParams != nil
+    if longPressGesture?.isEnabled != enabled {
+      longPressGesture?.isEnabled = enabled
+    }
+  }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
     refreshRegistration()
+    if window == nil {
+      ReactionPopupOverlayPresenter.shared.anchorDidDetach(self)
+    }
   }
 
   override func didMoveToSuperview() {
@@ -100,182 +122,170 @@ class ReactionPopupAnchorView: ExpoView {
     refreshRegistration()
   }
 
-  deinit {
-    unregisterCurrentAnchor()
-    if let gesture = longPressGesture {
-      removeGestureRecognizer(gesture)
-      longPressGesture = nil
-    }
-  }
-
   static func anchorView(for anchorId: String) -> ReactionPopupAnchorView? {
-    ReactionPopupAnchorRegistry.shared.anchorView(for: anchorId)
+    ReactionPopupAnchorRegistry.anchorView(for: anchorId)
   }
 
   func measurableFrame(in window: UIWindow) -> CGRect? {
-    layoutIfNeeded()
-
-    let ownFrame = convert(bounds, to: window)
-    if ownFrame.isFiniteNonEmpty {
-      return ownFrame
+    guard self.window === window, superview != nil else { return nil }
+    var clip = window.bounds
+    var ancestor = superview
+    while let view = ancestor {
+      guard !view.isHidden, view.alpha > 0.01 else { return nil }
+      if view.clipsToBounds {
+        clip = clip.intersection(view.convert(view.bounds, to: window))
+        if clip.isEmpty { return nil }
+      }
+      ancestor = view.superview
     }
-
-    let descendantFrames = measurableDescendantFrames(in: window, from: self)
-    guard !descendantFrames.isEmpty else {
-      return nil
-    }
-
-    return descendantFrames.reduce(into: descendantFrames[0]) { partialResult, frame in
-      partialResult = partialResult.union(frame)
-    }
+    return visibleFrame(of: self, in: window, clippedTo: clip)
   }
 
-  private func updateGestureRecognizer() {
-    if gestureMode == "longPressDrag" && longPressGesture == nil {
-      let gesture = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPressDrag(_:)))
-      gesture.minimumPressDuration = 0.35
-      gesture.allowableMovement = 20
-      gesture.cancelsTouchesInView = true
-      addGestureRecognizer(gesture)
-      longPressGesture = gesture
-    } else if gestureMode != "longPressDrag", let existing = longPressGesture {
-      removeGestureRecognizer(existing)
+  private func visibleFrame(of view: UIView, in window: UIWindow, clippedTo clip: CGRect) -> CGRect? {
+    guard !view.isHidden, view.alpha > 0.01 else { return nil }
+    let frame = view.convert(view.bounds, to: window)
+    if !frame.isEmpty, frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite {
+      let visible = frame.intersection(clip)
+      return visible.isEmpty ? nil : visible
+    }
+
+    // Some React wrappers have no size of their own but expose a measurable child.
+    guard !view.clipsToBounds else { return nil }
+    var union = CGRect.null
+    for child in view.subviews {
+      if let visible = visibleFrame(of: child, in: window, clippedTo: clip) {
+        union = union.union(visible)
+      }
+    }
+    return union.isEmpty ? nil : union
+  }
+
+  private func updateRecognizers() {
+    guard gestureMode == "longPressDrag" else {
+      cancelDrag()
+      if let longPressGesture { removeGestureRecognizer(longPressGesture) }
+      if let tapGesture { removeGestureRecognizer(tapGesture) }
       longPressGesture = nil
-    }
-  }
-
-  @objc private func handleLongPressDrag(_ recognizer: UILongPressGestureRecognizer) {
-    guard let params = parsedDragParams else {
+      tapGesture = nil
       return
     }
 
-    let presenter = ReactionPopupOverlayPresenter.shared
+    let press = DragPress(target: self, action: #selector(handleLongPressDrag(_:)))
+    press.minimumPressDuration = 0.35
+    press.allowableMovement = 20
+    press.isEnabled = parsedDragParams != nil
+    addGestureRecognizer(press)
+    longPressGesture = press
 
+    let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+    tap.cancelsTouchesInView = false
+    tap.require(toFail: press)
+    addGestureRecognizer(tap)
+    tapGesture = tap
+  }
+
+  private func resetRecognizers() {
+    tapGesture?.isEnabled = false
+    longPressGesture?.isEnabled = false
+    tapGesture?.isEnabled = true
+    longPressGesture?.isEnabled = parsedDragParams != nil
+  }
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if let press = gestureRecognizer as? DragPress, exclusiveReactResponders(for: press.touch) == nil {
+      return false
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
+  @objc private func handleTap() {
+    guard gestureMode == "longPressDrag", dragSession == nil else { return }
+    onTap()
+  }
+
+  @objc private func handleLongPressDrag(_ recognizer: DragPress) {
+    guard recognizer === longPressGesture else { return }
+    let presenter = ReactionPopupOverlayPresenter.shared
     switch recognizer.state {
     case .began:
-      isDragActive = true
-      do {
-        try presenter.showForDrag(params: params)
-      } catch {
-        isDragActive = false
-        #if DEBUG
-        print("[NativeReactionPopup] showForDrag failed: \(error)")
-        #endif
-      }
-
-    case .changed:
-      guard isDragActive, let window = self.window else {
+      guard let params = recognizer.params, let touch = recognizer.touch else { return }
+      beginDrag(with: params, touch: touch)
+    case .changed, .ended:
+      guard let dragSession else { return }
+      guard let window else {
+        cancelDrag()
         return
       }
-      let windowPoint = recognizer.location(in: window)
-      _ = presenter.updateDragPosition(windowPoint: windowPoint)
-
-    case .ended:
-      guard isDragActive else { return }
-      isDragActive = false
-      guard let window = self.window else {
-        presenter.cancelDrag()
-        onDragDismiss()
-        return
+      let point = recognizer.location(in: window)
+      if recognizer.state == .ended {
+        presenter.endDrag(dragSession, windowPoint: point)
+      } else {
+        presenter.updateDragPosition(dragSession, windowPoint: point)
       }
-      let windowPoint = recognizer.location(in: window)
-      _ = presenter.updateDragPosition(windowPoint: windowPoint)
-      let result = presenter.endDrag(params: params)
-
-      switch result.type {
-      case "select":
-        if let id = result.id {
-          onDragSelect(["id": id])
-        } else {
-          onDragDismiss()
-        }
-      case "plus":
-        onDragPlus()
-      case "stayOpen":
-        presenter.convertDragToTapMode(
-          params: params,
-          onSelect: { [weak self] id in self?.onDragSelect(["id": id]) },
-          onPlus: { [weak self] in self?.onDragPlus() },
-          onDismiss: { [weak self] in self?.onDragDismiss() }
-        )
-      default:
-        onDragDismiss()
-      }
-
     case .cancelled, .failed:
-      if isDragActive {
-        // Drag was active — cancel the drag-initiated popup.
-        presenter.cancelDrag()
-        onDragDismiss()
-      }
-      isDragActive = false
-
+      cancelDrag()
     default:
       break
     }
   }
 
-  // Detects taps in longPressDrag mode. UILongPressGestureRecognizer (a continuous
-  // recognizer) never calls its action for .failed — so we can't rely on the gesture
-  // callback. Instead we override touchesEnded:
-  //   • Short tap  → recognizer times out and fails → touchesEnded fires (delivered
-  //     after delaysTouchesEnded resolves the gesture-recognizer pipeline).
-  //   • Long press → cancelsTouchesInView=true fires touchesCancelled once .began
-  //     triggers, so touchesEnded never arrives.
-  // Therefore: touchesEnded + !isDragActive = user tapped without triggering the drag.
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-    super.touchesEnded(touches, with: event)
-    guard gestureMode == "longPressDrag", !isDragActive else { return }
-    onTap([:])
+  func beginDrag(with params: ReactionPopupShowParams, touch: UITouch?) {
+    guard gestureMode == "longPressDrag", parsedDragParams != nil, dragSession == nil,
+          let responders = exclusiveReactResponders(for: touch) else { return }
+    do {
+      let presenter = ReactionPopupOverlayPresenter.shared
+      dragSession = try presenter.showForDrag(params: params, from: self) { [weak self] action in
+        guard let self, self.dragSession != nil else { return }
+        self.dragSession = nil
+        switch action {
+        case .select(let id): self.onDragSelect(["id": id])
+        case .plus: self.onDragPlus()
+        case nil: self.onDragDismiss()
+        }
+      }
+      for responder in responders {
+        responder.isEnabled = false
+        responder.isEnabled = true
+      }
+    } catch {
+      #if DEBUG
+      print("[NativeReactionPopup] showForDrag failed: \(error)")
+      #endif
+    }
+  }
+
+  private func cancelDrag() {
+    guard let dragSession else { return }
+    ReactionPopupOverlayPresenter.shared.cancelDrag(dragSession)
+  }
+
+  private func exclusiveReactResponders(for touch: UITouch?) -> [UIGestureRecognizer]? {
+    // Resetting a React recognizer cancels every finger it tracks. Check the
+    // entire handoff before opening the popup or cancelling any Pressable.
+    var responders: [UIGestureRecognizer] = []
+    for gesture in touch?.gestureRecognizers ?? [] where gesture.state == .began || gesture.state == .changed {
+      switch NSStringFromClass(type(of: gesture)) {
+      case "RCTSurfaceTouchHandler", "RCTSurfacePointerHandler", "RCTTouchHandler":
+        guard gesture.numberOfTouches == 1 else { return nil }
+        responders.append(gesture)
+      default:
+        break
+      }
+    }
+    return responders
   }
 
   private func refreshRegistration() {
-    let nextRegisteredAnchorId: String?
-    if window != nil, superview != nil, !anchorId.isEmpty {
-      nextRegisteredAnchorId = anchorId
-    } else {
-      nextRegisteredAnchorId = nil
+    let attached = window != nil && superview != nil
+    let validId = !anchorId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let id = attached && validId ? anchorId : nil
+    guard registeredAnchorId != id else { return }
+    if let registeredAnchorId {
+      ReactionPopupAnchorRegistry.prune(registeredAnchorId, removing: self)
     }
-
-    if registeredAnchorId == nextRegisteredAnchorId {
-      return
+    registeredAnchorId = id
+    if let id {
+      ReactionPopupAnchorRegistry.register(self, for: id)
     }
-
-    unregisterCurrentAnchor()
-
-    guard let nextRegisteredAnchorId else {
-      return
-    }
-
-    registeredAnchorId = nextRegisteredAnchorId
-    ReactionPopupAnchorRegistry.shared.register(anchorId: nextRegisteredAnchorId, view: self)
-  }
-
-  private func unregisterCurrentAnchor() {
-    guard let registeredAnchorId else {
-      return
-    }
-
-    ReactionPopupAnchorRegistry.shared.unregister(anchorId: registeredAnchorId, matching: self)
-    self.registeredAnchorId = nil
-  }
-
-  private func measurableDescendantFrames(in window: UIWindow, from view: UIView) -> [CGRect] {
-    view.subviews.flatMap { subview -> [CGRect] in
-      let frame = subview.convert(subview.bounds, to: window)
-      let childFrames = measurableDescendantFrames(in: window, from: subview)
-
-      if frame.isFiniteNonEmpty {
-        return [frame] + childFrames
-      }
-
-      return childFrames
-    }
-  }
-}
-
-private extension CGRect {
-  var isFiniteNonEmpty: Bool {
-    !isNull && !isInfinite && !isEmpty && width > 0 && height > 0
   }
 }

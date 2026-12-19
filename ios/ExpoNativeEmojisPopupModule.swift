@@ -4,13 +4,12 @@ public class ExpoNativeEmojisPopupModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ExpoNativeEmojisPopup")
 
-    AsyncFunction("show") { (params: [String: Any]) async throws -> [String: Any] in
-      let showParams = try ReactionPopupShowParams(dictionary: params)
-      return try await ReactionPopupOverlayPresenter.shared.show(params: showParams)
-    }
+    AsyncFunction("show") { (params: [String: Any], promise: Promise) in
+      ReactionPopupRequests.show(params, resolve: promise.resolve, reject: promise.reject)
+    }.runOnQueue(ReactionPopupRequests.queue)
 
-    AsyncFunction("dismiss") { () async -> Void in
-      await ReactionPopupOverlayPresenter.shared.dismiss()
-    }
+    AsyncFunction("dismiss") { (promise: Promise) in
+      ReactionPopupRequests.dismiss { promise.resolve() }
+    }.runOnQueue(ReactionPopupRequests.queue)
   }
 }
