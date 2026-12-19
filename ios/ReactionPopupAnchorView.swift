@@ -51,8 +51,7 @@ class ReactionPopupAnchorView: ExpoView {
   var anchorId: String = "" {
     willSet {
       guard anchorId != newValue else { return }
-      // Fabric may already be routing events to the replacement row. Retire
-      // our token before the presenter invokes the old native completion.
+      // Retire the token first: Fabric may already route events to the new row.
       dragSession = nil
       ReactionPopupOverlayPresenter.shared.anchorWillRebind(self)
       resetRecognizers()
@@ -271,8 +270,7 @@ class ReactionPopupAnchorView: ExpoView {
   }
 
   private func exclusiveReactResponders(for touch: UITouch?) -> [UIGestureRecognizer]? {
-    // Resetting a React recognizer cancels every finger it tracks. Check the
-    // entire handoff before opening the popup or cancelling any Pressable.
+    // Resetting a React recognizer cancels all its fingers, so check every one first.
     var responders: [UIGestureRecognizer] = []
     for gesture in touch?.gestureRecognizers ?? [] where gesture.state == .began || gesture.state == .changed {
       switch NSStringFromClass(type(of: gesture)) {
