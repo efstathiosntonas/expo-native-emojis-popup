@@ -1,3 +1,4 @@
+/** Use nonblank strings for all three fields. Native builds trim the display name. */
 export type NativeReactionPopupItem = {
   id: string;
   emoji: string;
@@ -12,6 +13,7 @@ export type NativeReactionPopupHaptics = {
   onSelect?: boolean;
 };
 
+/** Keep itemStaggerMs and openDurationMs between 0 and 2,147,483,647 ms inclusive. */
 export type NativeReactionPopupAnimation = {
   emojiPopScale?: number;
   itemStaggerMs?: number;
@@ -19,6 +21,10 @@ export type NativeReactionPopupAnimation = {
   trayInitialScale?: number;
 };
 
+/**
+ * Use hex colors (RGB, RGBA, RRGGBB or RRGGBBAA, with an optional leading #).
+ * Use a positive itemSize and nonnegative gap, paddingHorizontal and paddingVertical.
+ */
 export type NativeReactionPopupStyle = {
   backgroundColor?: string;
   backdropColor?: string;
@@ -26,6 +32,7 @@ export type NativeReactionPopupStyle = {
   borderColor?: string;
   borderRadius?: number;
   borderWidth?: number;
+  /** Android shadow elevation (0 disables the shadow). Positive values set z-position on iOS. */
   elevation?: number;
   emojiFontSize?: number;
   emojiPopScale?: number;
@@ -42,10 +49,15 @@ export type NativeReactionPopupStyle = {
   plusBackgroundColor?: string;
   plusIconColor?: string;
   plusPressedBackgroundColor?: string;
+  /** Shadow color on iOS and Android API 28 and later. */
   shadowColor?: string;
+  /** iOS only. */
   shadowOffsetX?: number;
+  /** iOS only. */
   shadowOffsetY?: number;
+  /** iOS only. */
   shadowOpacity?: number;
+  /** iOS only. */
   shadowRadius?: number;
   hoverScale?: number;
   hoverTranslationY?: number;
@@ -57,13 +69,26 @@ export type NativeReactionPopupStyle = {
   hoverLabelPaddingVertical?: number;
 };
 
+/**
+ * Use nonblank IDs. Newer native builds preserve surrounding whitespace in IDs.
+ * Older builds may trim it. Use numbers that remain finite as 32-bit floats.
+ */
 export type ShowReactionPopupParams = {
+  /** Must match a mounted EmojisPopup anchor, even when centering the tray. */
   anchorId: string;
+  /** Provide at least one reaction. */
   items: NativeReactionPopupItem[];
+  /** Use the exact item ID. Omit this option or pass null for no selection. */
   selectedId?: string | null;
+  /**
+   * Newer native builds center the tray on both axes within the safe area
+   * and ignore preferredPlacement. Older builds center horizontally and use
+   * the anchor and preferredPlacement to position the tray vertically.
+   */
   centerOnScreen?: boolean;
   dismissOnBackdropPress?: boolean;
   dismissOnDragOut?: boolean;
+  /** Use a nonnegative distance from the safe area edges. */
   edgePadding?: number;
   plusEnabled?: boolean;
   plusAccessibilityLabel?: string;
@@ -73,7 +98,9 @@ export type ShowReactionPopupParams = {
   style?: NativeReactionPopupStyle;
   showLabels?: boolean;
   hideLabelsInSafeArea?: boolean;
+  /** Runs after dispatch. Callback errors are logged and do not change the show promise. */
   onOpen?: () => void;
+  /** Runs once, with a cancelled dismissal on failure. Callback errors are logged separately. */
   onClose?: (result: NativeReactionPopupCloseResult) => void;
 };
 

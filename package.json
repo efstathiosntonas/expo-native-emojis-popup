@@ -13,6 +13,7 @@
     "lint": "eslint \"src/**/*.{ts,tsx}\"",
     "format": "prettier --write \"src/**/*.{ts,tsx}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx}\"",
+    "test": "node --test Tests/*.test.cjs",
     "typecheck": "tsc --noEmit",
     "prepare": "lefthook install && bob build",
     "prepublishOnly": "bob build",
