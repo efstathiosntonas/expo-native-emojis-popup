@@ -1,11 +1,14 @@
 package expo.modules.nativeemojispopup
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import androidx.core.view.ancestors
+import com.facebook.react.uimanager.RootView
+import com.facebook.react.uimanager.events.NativeGestureUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -24,144 +27,165 @@ class EmojisPopupWrapper(
 
   var anchorId: String = ""
     set(value) {
-      if (field == value) {
-        return
-      }
-
+      if (field == value) return
+      cancelTouch()
+      ReactionPopupPresenter.anchorRemoved(this)
       field = value
       refreshRegistration()
     }
 
   var gestureMode: String = "none"
-
-  var dragParams: Map<String, Any?>? = null
     set(value) {
       field = value
-      parsedDragParams = value?.let {
-        try { ReactionPopupShowParams.fromMap(it) } catch (_: Exception) { null }
+      if (value != DRAG_MODE) invalidateDrag()
+    }
+
+  fun updateDragParams(value: Map<String, Any?>?) {
+    val parsed = value?.let {
+      try {
+        ReactionPopupShowParams.fromMap(it)
+      } catch (_: EmojisPopupException) {
+        null
       }
     }
+    if (parsed == null && parsedDragParams != null) invalidateDrag()
+    parsedDragParams = parsed
+  }
 
   private val onDragSelect by EventDispatcher()
   private val onDragPlus by EventDispatcher()
   private val onDragDismiss by EventDispatcher()
   private val onTap by EventDispatcher()
 
-  private var parsedDragParams: ReactionPopupShowParams? = null
-  private var isDragging = false
-  private var pendingLongPress = false
-  private var dragStartX = 0f
-  private var dragStartY = 0f
-  private val longPressHandler = Handler(Looper.getMainLooper())
-  private val touchSlop by lazy { ViewConfiguration.get(context).scaledTouchSlop }
+  private class Press(down: MotionEvent, val params: ReactionPopupShowParams?) {
+    val startX = down.rawX
+    val startY = down.rawY
+    var latest = MotionEvent.obtainNoHistory(down)
+    var dragging = false
+    var notifiedReact = false
+  }
 
+  private var parsedDragParams: ReactionPopupShowParams? = null
+  private var press: Press? = null
+  // The token outlives the touch if an outside release converts the popup to taps.
+  private var dragToken: ReactionPopupPresenter.DragToken? = null
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private var registeredAnchorId: String? = null
 
   private val longPressRunnable = Runnable {
-    val params = parsedDragParams ?: return@Runnable
-    pendingLongPress = false
+    val current = press ?: return@Runnable
+    val params = current.params ?: return@Runnable
+    val token = ReactionPopupPresenter.showForDrag(
+      moduleAppContext.currentActivity, params, this, ::onDragComplete,
+    ) ?: return@Runnable
 
-    val activity = moduleAppContext.currentActivity
-    if (!ReactionPopupPresenter.showForDrag(activity, params)) {
-      return@Runnable
+    dragToken = token
+    current.dragging = true
+    // Keep the pointer and downTime so React can retire this touch's coalescing key.
+    val cancel = MotionEvent.obtain(current.latest)
+    cancel.action = MotionEvent.ACTION_CANCEL
+    try {
+      if (ancestors.any { it is RootView }) {
+        NativeGestureUtil.notifyNativeGestureStarted(this, cancel)
+        current.notifiedReact = true
+      }
+      // Route cancellation through ViewGroup so it also clears the child touch target.
+      super.dispatchTouchEvent(cancel)
+    } finally {
+      cancel.recycle()
     }
-
-    isDragging = true
-    setParentInterceptionDisabled(true)
-
-    val cancel = MotionEvent.obtain(
-      SystemClock.uptimeMillis(), SystemClock.uptimeMillis(),
-      MotionEvent.ACTION_CANCEL, 0f, 0f, 0
-    )
-    for (i in 0 until childCount) {
-      getChildAt(i).dispatchTouchEvent(cancel)
-    }
-    cancel.recycle()
+    if (press === current) parent?.requestDisallowInterceptTouchEvent(true)
   }
 
-  override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-    if (gestureMode != "longPressDrag" || parsedDragParams == null) return false
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      cancelTouch()
+      if (gestureMode == DRAG_MODE) press = Press(event, parsedDragParams)
+    }
 
-    when (ev.actionMasked) {
+    val current = press ?: return super.dispatchTouchEvent(event)
+    if (current.dragging) {
+      val token = dragToken ?: return true
+      when (event.actionMasked) {
+        MotionEvent.ACTION_MOVE ->
+          ReactionPopupPresenter.updateDragPosition(token, event.rawX, event.rawY)
+        MotionEvent.ACTION_UP -> {
+          finishTouch(event)
+          ReactionPopupPresenter.updateDragPosition(token, event.rawX, event.rawY)
+          ReactionPopupPresenter.endDrag(token)
+        }
+        MotionEvent.ACTION_POINTER_DOWN -> cancelTouch()
+        MotionEvent.ACTION_CANCEL -> cancelTouch(event)
+      }
+      return true
+    }
+
+    val handled = super.dispatchTouchEvent(event)
+    if (press !== current) return handled
+    val dx = event.rawX - current.startX
+    val dy = event.rawY - current.startY
+    val moved = dx * dx + dy * dy > touchSlop * touchSlop
+    when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
-        dragStartX = ev.rawX
-        dragStartY = ev.rawY
-        pendingLongPress = true
-        isDragging = false
-        longPressHandler.postDelayed(longPressRunnable, LONG_PRESS_TIMEOUT)
-        return false
+        if (!handled) finishTouch()
+        else if (current.params != null) mainHandler.postDelayed(longPressRunnable, LONG_PRESS_TIMEOUT)
       }
-
       MotionEvent.ACTION_MOVE -> {
-        if (isDragging) return true
-
-        if (pendingLongPress) {
-          val dx = ev.rawX - dragStartX
-          val dy = ev.rawY - dragStartY
-          if (dx * dx + dy * dy > touchSlop * touchSlop) {
-            longPressHandler.removeCallbacks(longPressRunnable)
-            pendingLongPress = false
-          }
+        if (moved) {
+          finishTouch()
+        } else {
+          current.latest.recycle()
+          current.latest = MotionEvent.obtainNoHistory(event)
         }
-        return false
       }
-
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-        longPressHandler.removeCallbacks(longPressRunnable)
-        // User released before the long-press threshold fired = tap.
-        // Notify JS so it can open the modal popup without relying on
-        // Pressable's onPress timing.
-        if (pendingLongPress && ev.actionMasked == MotionEvent.ACTION_UP) {
-          onTap(emptyMap())
-        }
-        pendingLongPress = false
-        if (isDragging) return true
-        return false
+      MotionEvent.ACTION_UP -> {
+        finishTouch()
+        if (!moved && event.eventTime - event.downTime < LONG_PRESS_TIMEOUT) onTap(emptyMap())
       }
+      MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> finishTouch()
     }
-    return false
+    return handled
   }
 
-  override fun onTouchEvent(ev: MotionEvent): Boolean {
-    if (!isDragging) return false
+  // Claim a declined DOWN so even a non-clickable child gets a matching UP or CANCEL.
+  @SuppressLint("ClickableViewAccessibility")
+  override fun onTouchEvent(event: MotionEvent): Boolean =
+    press != null || super.onTouchEvent(event)
 
-    when (ev.actionMasked) {
-      MotionEvent.ACTION_MOVE -> {
-        ReactionPopupPresenter.updateDragPosition(ev.rawX, ev.rawY)
-      }
-
-      MotionEvent.ACTION_UP -> {
-        val params = parsedDragParams
-        if (params != null) {
-          ReactionPopupPresenter.updateDragPosition(ev.rawX, ev.rawY)
-          val result = ReactionPopupPresenter.endDrag(params)
-          when (result.type) {
-            "select" -> result.id?.let { onDragSelect(mapOf("id" to it)) } ?: onDragDismiss(emptyMap())
-            "plus" -> onDragPlus(emptyMap())
-            "stayOpen" -> ReactionPopupPresenter.convertDragToTapMode(
-              params = params,
-              onSelect = { id -> onDragSelect(mapOf("id" to id)) },
-              onPlus = { onDragPlus(emptyMap()) },
-              onDismiss = { onDragDismiss(emptyMap()) },
-            )
-            else -> onDragDismiss(emptyMap())
-          }
-        } else {
-          ReactionPopupPresenter.cancelDrag()
-          onDragDismiss(emptyMap())
-        }
-        setParentInterceptionDisabled(false)
-        isDragging = false
-      }
-
-      MotionEvent.ACTION_CANCEL -> {
-        ReactionPopupPresenter.cancelDrag()
-        onDragDismiss(emptyMap())
-        setParentInterceptionDisabled(false)
-        isDragging = false
+  private fun finishTouch(terminal: MotionEvent? = null) {
+    val current = press ?: return
+    press = null
+    mainHandler.removeCallbacks(longPressRunnable)
+    if (current.dragging) {
+      parent?.requestDisallowInterceptTouchEvent(false)
+      if (current.notifiedReact) {
+        current.latest.action = MotionEvent.ACTION_CANCEL
+        NativeGestureUtil.notifyNativeGestureEnded(this, terminal ?: current.latest)
       }
     }
-    return true
+    current.latest.recycle()
+  }
+
+  private fun cancelTouch(terminal: MotionEvent? = null) {
+    val token = if (press?.dragging == true) dragToken else null
+    finishTouch(terminal)
+    token?.let(ReactionPopupPresenter::cancelDrag)
+  }
+
+  private fun invalidateDrag() {
+    finishTouch()
+    dragToken?.let(ReactionPopupPresenter::cancelDrag)
+  }
+
+  private fun onDragComplete(action: ReactionAction?) {
+    if (press?.dragging == true) finishTouch()
+    dragToken = null
+    when (action) {
+      is ReactionAction.Select -> onDragSelect(mapOf("id" to action.id))
+      ReactionAction.Plus -> onDragPlus(emptyMap())
+      null -> onDragDismiss(emptyMap())
+    }
   }
 
   override fun onAttachedToWindow() {
@@ -170,85 +194,47 @@ class EmojisPopupWrapper(
   }
 
   override fun onDetachedFromWindow() {
-    longPressHandler.removeCallbacks(longPressRunnable)
-    pendingLongPress = false
-    if (isDragging) {
-      ReactionPopupPresenter.cancelDrag()
-      setParentInterceptionDisabled(false)
-      isDragging = false
-    }
+    cancelTouch()
     unregisterCurrentAnchor()
+    ReactionPopupPresenter.anchorDetached(this)
     super.onDetachedFromWindow()
   }
 
-  private fun setParentInterceptionDisabled(disabled: Boolean) {
-    parent?.requestDisallowInterceptTouchEvent(disabled)
-  }
-
   private fun refreshRegistration() {
-    val nextRegisteredAnchorId = anchorId.takeIf { it.isNotEmpty() && isAttachedToWindow }
-    if (registeredAnchorId == nextRegisteredAnchorId) {
-      return
-    }
-
+    val nextId = anchorId.takeIf { it.isNotBlank() && isAttachedToWindow }
+    if (registeredAnchorId == nextId) return
     unregisterCurrentAnchor()
-
-    if (nextRegisteredAnchorId != null) {
-      registeredAnchorId = nextRegisteredAnchorId
-      registerAnchor(nextRegisteredAnchorId, this)
+    if (nextId != null) {
+      registeredAnchorId = nextId
+      synchronized(anchorsById) {
+        val views = anchorsById.getOrPut(nextId) { mutableListOf() }
+        views.removeAll { it.get() == null || it.get() === this }
+        views.add(WeakReference(this))
+      }
     }
   }
 
   private fun unregisterCurrentAnchor() {
-    val currentAnchorId = registeredAnchorId ?: return
-    unregisterAnchor(currentAnchorId, this)
+    val id = registeredAnchorId ?: return
     registeredAnchorId = null
+    synchronized(anchorsById) {
+      val views = anchorsById[id] ?: return
+      views.removeAll { it.get() == null || it.get() === this }
+      if (views.isEmpty()) anchorsById.remove(id)
+    }
   }
 
   companion object {
+    private const val DRAG_MODE = "longPressDrag"
     private const val LONG_PRESS_TIMEOUT = 350L
-    private val registryLock = Any()
     private val anchorsById = mutableMapOf<String, MutableList<WeakReference<EmojisPopupWrapper>>>()
 
-    internal fun anchorView(anchorId: String): EmojisPopupWrapper? {
-      synchronized(registryLock) {
-        val liveViews = cleanedLiveViews(anchorId)
-        return liveViews.lastOrNull()
+    internal fun anchorView(anchorId: String): EmojisPopupWrapper? =
+      synchronized(anchorsById) {
+        val views = anchorsById[anchorId] ?: return null
+        views.removeAll { it.get() == null }
+        if (views.isEmpty()) anchorsById.remove(anchorId)
+        views.lastOrNull()?.get()
       }
-    }
-
-    private fun registerAnchor(anchorId: String, view: EmojisPopupWrapper) {
-      synchronized(registryLock) {
-        val liveViews = cleanedLiveViews(anchorId).toMutableList()
-        liveViews.removeAll { it === view }
-        liveViews.add(view)
-        anchorsById[anchorId] = liveViews.mapTo(mutableListOf()) { WeakReference(it) }
-      }
-    }
-
-    private fun unregisterAnchor(anchorId: String, view: EmojisPopupWrapper) {
-      synchronized(registryLock) {
-        val liveViews = cleanedLiveViews(anchorId).toMutableList()
-        liveViews.removeAll { it === view }
-
-        if (liveViews.isEmpty()) {
-          anchorsById.remove(anchorId)
-        } else {
-          anchorsById[anchorId] = liveViews.mapTo(mutableListOf()) { WeakReference(it) }
-        }
-      }
-    }
-
-    private fun cleanedLiveViews(anchorId: String): List<EmojisPopupWrapper> {
-      val liveViews = anchorsById[anchorId]?.mapNotNull { it.get() } ?: emptyList()
-
-      if (liveViews.isEmpty()) {
-        anchorsById.remove(anchorId)
-      } else {
-        anchorsById[anchorId] = liveViews.mapTo(mutableListOf()) { WeakReference(it) }
-      }
-
-      return liveViews
-    }
   }
 }

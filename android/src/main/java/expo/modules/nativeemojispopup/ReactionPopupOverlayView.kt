@@ -1,12 +1,24 @@
 package expo.modules.nativeemojispopup
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.FrameLayout
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.activity.ComponentDialog
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 
 class ReactionPopupOverlayView(
   context: Context,
@@ -16,8 +28,11 @@ class ReactionPopupOverlayView(
   var onBackdropTap: (() -> Unit)? = null
   var onSystemDismiss: (() -> Unit)? = null
   var onDisposed: (() -> Unit)? = null
-  private var animationGeneration = 0
-  private var detaching = false
+  internal var positioner: ReactionPopupPositioner? = null
+  private var removeBackHandler: (() -> Unit)? = null
+  private var animationFallback: Runnable? = null
+  private var entered = false
+  private var disposed = false
 
   private val backdropView =
     View(context).apply {
@@ -29,15 +44,8 @@ class ReactionPopupOverlayView(
           Color.blue(params.style.backdropColor),
         ),
       )
-      setOnClickListener { onBackdropTap?.invoke() }
-      // setOnClickListener marks the view clickable, so disable it after
-      // attaching the listener. It is enabled only after animateIn() finishes.
-      isEnabled = false
-      isClickable = false
-      contentDescription = null
-      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-      layoutParams =
-        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+      setOnClickListener { if (isEnabled) onBackdropTap?.invoke() }
+      layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
     }
 
   init {
@@ -48,139 +56,178 @@ class ReactionPopupOverlayView(
     isFocusableInTouchMode = true
     addView(backdropView)
     addView(contentView)
+    updateInteraction()
   }
 
-  fun enableBackdropDismiss(handler: () -> Unit) {
-    onBackdropTap = handler
-    setBackdropDismissEnabled(true)
+  // Children retain first refusal for button taps and horizontal scrolling.
+  @SuppressLint("ClickableViewAccessibility")
+  override fun onTouchEvent(event: MotionEvent): Boolean = true
+
+  fun enableTaps(onDismiss: () -> Unit) {
+    onBackdropTap = onDismiss
+    updateInteraction()
   }
 
-  fun setTrayPosition(left: Int, top: Int) {
-    contentView.layoutParams =
-      LayoutParams(contentView.preferredWidth(), contentView.preferredHeight()).apply {
-        this.leftMargin = left
-        this.topMargin = top
-      }
+  private fun updateInteraction() {
+    val interactive = entered && !disposed && onBackdropTap != null
+    contentView.isEnabled = interactive
+    contentView.importantForAccessibility =
+      if (interactive) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+
+    val dismissible = interactive && params.dismissOnBackdropPress
+    backdropView.isEnabled = dismissible
+    backdropView.isClickable = dismissible
+    backdropView.contentDescription = if (dismissible) "Dismiss reactions" else null
+    backdropView.importantForAccessibility =
+      if (dismissible) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
   fun animateIn() {
-    val generation = ++animationGeneration
-    setBackdropDismissEnabled(false)
-    contentView.isEnabled = false
     alpha = 0f
-    animateOverlayAlpha(
-      targetAlpha = 1f,
-      durationMs = params.animation.openDurationMs,
-      generation = generation,
-    ) {
-      if (generation == animationGeneration) {
-        contentView.isEnabled = true
-        if (params.dismissOnBackdropPress) {
-          setBackdropDismissEnabled(true)
-        }
-      }
-    }
     contentView.animateIn()
+    animateOverlayAlpha(1f, params.animation.openDurationMs) {
+      entered = true
+      updateInteraction()
+    }
   }
 
-  fun animateOut(onEnd: () -> Unit) {
-    val generation = ++animationGeneration
-    setBackdropDismissEnabled(false)
-    contentView.isEnabled = false
-    animateOverlayAlpha(
-      targetAlpha = 0f,
-      durationMs = CLOSE_DURATION_MS,
-      generation = generation,
-      onEnd = onEnd,
-    )
-    contentView.animateOut {}
+  fun animateOut() {
+    entered = false
+    updateInteraction()
+    stopPositioning()
+    contentView.animateOut()
+    animateOverlayAlpha(0f, CLOSE_DURATION_MS) { dispose() }
   }
 
-  fun dispose() {
-    animationGeneration++
-    setBackdropDismissEnabled(false)
-    animate().cancel()
+  private fun stopPositioning() {
+    positioner?.let { viewTreeObserver.removeOnPreDrawListener(it) }
+    positioner = null
+  }
+
+  fun dispose() = dispose(detaching = false)
+
+  private fun dispose(detaching: Boolean) {
+    if (disposed) return
+    disposed = true
+    stopPositioning()
+    removeBackHandler?.invoke()
+    removeBackHandler = null
+    cancelOverlayAnimation()
     contentView.cancelAnimations()
-    contentView.isEnabled = false
+    contentView.onActivate = null
     onBackdropTap = null
     onSystemDismiss = null
-    val disposed = onDisposed
+    updateInteraction()
+    val finish = onDisposed
     onDisposed = null
-    disposed?.invoke()
+    val host = parent as? ViewGroup
+    if (detaching) {
+      // The parent may still be removing this child. A detached window may also
+      // retain its whole hierarchy, so unlink only if it remains after teardown.
+      Handler(Looper.getMainLooper()).post {
+        if (parent === host) host?.removeView(this)
+      }
+    } else {
+      host?.removeView(this)
+    }
+    finish?.invoke()
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    post { requestFocus() }
+    if (disposed) return
+    positioner?.let { viewTreeObserver.addOnPreDrawListener(it) }
+    removeBackHandler = installBackHandler()
+    requestFocus()
   }
 
   override fun onDetachedFromWindow() {
-    // Android dispatches detach before unlinking the child, so disposing here
-    // must not re-enter removeView on the in-flight parent.
-    detaching = true
-    dispose()
+    dispose(detaching = true)
     super.onDetachedFromWindow()
   }
 
-  fun removeFromParent() {
-    if (detaching) return
-    (parent as? ViewGroup)?.removeView(this)
-  }
-
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-      if (event.action == KeyEvent.ACTION_UP) {
-        onSystemDismiss?.invoke()
+    if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onSystemDismiss?.invoke()
+    return true
+  }
+
+  private fun installBackHandler(): () -> Unit {
+    val owner = findViewTreeOnBackPressedDispatcherOwner()
+    if (owner != null) {
+      val back = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+          onSystemDismiss?.invoke()
+        }
       }
-      return true
+      owner.onBackPressedDispatcher.addCallback(back)
+
+      // RN Modal consumes legacy Back in Dialog.onKey before child dispatch.
+      val window = (owner as? ComponentDialog)?.window
+      val original = window?.callback
+      val delegate = original?.let {
+        object : Window.Callback by it {
+          override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && back.isEnabled) {
+              this@ReactionPopupOverlayView.dispatchKeyEvent(event)
+            } else {
+              it.dispatchKeyEvent(event)
+            }
+        }
+      }
+      if (delegate != null) window.callback = delegate
+      return {
+        back.isEnabled = false
+        back.remove()
+        if (window != null && window.callback === delegate) window.callback = original
+      }
     }
 
-    return super.dispatchKeyEvent(event)
-  }
-
-  private fun setBackdropDismissEnabled(enabled: Boolean) {
-    backdropView.isEnabled = enabled
-    backdropView.isClickable = enabled
-
-    if (enabled) {
-      backdropView.contentDescription = "Dismiss reactions"
-      backdropView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-    } else {
-      backdropView.contentDescription = null
-      backdropView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val dispatcher = findOnBackInvokedDispatcher()
+      if (dispatcher != null) {
+        val back = OnBackInvokedCallback { onSystemDismiss?.invoke() }
+        dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, back)
+        return { dispatcher.unregisterOnBackInvokedCallback(back) }
+      }
     }
+    return {}
   }
 
-  private fun animateOverlayAlpha(
-    targetAlpha: Float,
-    durationMs: Long,
-    generation: Int,
-    onEnd: () -> Unit,
-  ) {
+  private fun cancelOverlayAnimation() {
+    animationFallback?.let { removeCallbacks(it) }
+    animationFallback = null
     animate().cancel()
+  }
 
-    if (durationMs <= 0L || !ValueAnimator.areAnimatorsEnabled()) {
+  private fun animateOverlayAlpha(targetAlpha: Float, durationMs: Long, onEnd: () -> Unit) {
+    cancelOverlayAnimation()
+    if (durationMs <= 0L || !popupAnimationsEnabled()) {
       alpha = targetAlpha
       onEnd()
       return
     }
 
-    var didEnd = false
-    val finishOnce = {
-      if (!didEnd && generation == animationGeneration) {
-        didEnd = true
+    val fallback = object : Runnable {
+      override fun run() = finish(forced = true)
+
+      fun finish(forced: Boolean) {
+        if (animationFallback !== this) return
+        animationFallback = null
+        removeCallbacks(this)
+        if (forced) animate().cancel()
         alpha = targetAlpha
         onEnd()
       }
     }
-
-    animate()
-      .alpha(targetAlpha)
-      .setDuration(durationMs)
-      .withEndAction { finishOnce() }
-      .start()
-
-    postDelayed({ finishOnce() }, durationMs + ANIMATION_END_FALLBACK_MS)
+    val durationScale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      ValueAnimator.getDurationScale()
+    } else {
+      Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }
+    animationFallback = fallback
+    postDelayed(fallback, (durationMs * durationScale).toLong() + ANIMATION_END_FALLBACK_MS)
+    animate().alpha(targetAlpha).setDuration(durationMs).withEndAction { fallback.finish(false) }.start()
   }
 
   companion object {
