@@ -148,13 +148,14 @@ class ReactionPopupPresenterTest {
     down: Long,
     time: Long = SystemClock.uptimeMillis(),
     x: Float = 10f,
+    y: Float = 10f,
     pointerId: Int = 0,
     handled: Boolean = true,
   ) {
     val event = MotionEvent.obtain(
       down, time, action, 1,
       arrayOf(MotionEvent.PointerProperties().apply { id = pointerId; toolType = MotionEvent.TOOL_TYPE_FINGER }),
-      arrayOf(MotionEvent.PointerCoords().apply { this.x = x; y = 10f }),
+      arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y }),
       0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
     )
     try {
@@ -850,6 +851,22 @@ class ReactionPopupPresenterTest {
     touch(anchor, MotionEvent.ACTION_UP, down, x = 31f, handled = false)
     assertTrue(overlays().isEmpty())
     assertEquals(listOf("onDragDismiss", "onTap"), events)
+  }
+
+  @Test fun aNewHoldStartsWhileThePreviousTrayFadesOut() {
+    val (x, y) = IntArray(2).also(anchor::getLocationInWindow).map { it + 10f }
+    var down = SystemClock.uptimeMillis()
+    touch(root, MotionEvent.ACTION_DOWN, down, x = x, y = y)
+    idle()
+    val closing = overlays().single()
+    touch(root, MotionEvent.ACTION_UP, down, x = x, y = y)
+    activity.onBackPressedDispatcher.onBackPressed()
+    assertSame(closing, overlays().single())
+    down = SystemClock.uptimeMillis()
+    touch(root, MotionEvent.ACTION_DOWN, down, x = x, y = y)
+    idle()
+    assertNotSame(closing, overlays().single())
+    assertEquals(listOf("onDragDismiss"), events)
   }
 
   @Test fun aZeroSizeWrapperIsMeasuredByItsChildren() {

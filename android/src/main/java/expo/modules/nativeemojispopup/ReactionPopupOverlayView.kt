@@ -89,6 +89,12 @@ class ReactionPopupOverlayView(
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean = true
 
+  // Set once dismissal starts so a new hold reaches the rows under the fading tray.
+  internal var passesTouchesThrough = false
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+    !(passesTouchesThrough && event.actionMasked == MotionEvent.ACTION_DOWN) && super.dispatchTouchEvent(event)
+
   fun enableTaps(onDismiss: () -> Unit) {
     onBackdropTap = onDismiss
     updateInteraction()

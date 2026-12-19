@@ -194,6 +194,7 @@ object ReactionPopupPresenter {
       ReactionAction.Plus -> haptic(content, haptics.onPlus, HapticFeedbackConstants.KEYBOARD_TAP)
       null -> Unit
     }
+    presentation.overlay.passesTouchesThrough = true
     presentation.overlay.animateOut()
     // Drag events belong to the current row. Do not delay them until after reuse.
     presentation.finishDrag()
