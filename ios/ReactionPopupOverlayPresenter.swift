@@ -30,6 +30,16 @@ final class ReactionPopupOverlayPresenter {
     _ = try present(params: params, anchor: anchor, completion: .imperative(completion))
   }
 
+  // Reports open only once the popup is on screen; failures throw before it.
+  func show(
+    options: [String: Any],
+    opened: () -> Void,
+    completion: @escaping ([String: Any]) -> Void
+  ) throws {
+    try show(params: ReactionPopupShowParams(dictionary: options), completion: completion)
+    opened()
+  }
+
   func showForDrag(
     params: ReactionPopupShowParams,
     from anchor: ReactionPopupAnchorView,
