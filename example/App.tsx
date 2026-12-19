@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, useColorScheme } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CenteredDemo } from './components/CenteredDemo';
+import { ChatInputDemo } from './components/ChatInputDemo';
 import { ColorfulDemo } from './components/ColorfulDemo';
 import { DarkMinimalDemo } from './components/DarkMinimalDemo';
 import { DualModeDemo } from './components/DualModeDemo';
@@ -37,6 +38,7 @@ export default function App() {
           <DarkMinimalDemo dark={dark} />
           <ColorfulDemo dark={dark} />
           <CenteredDemo dark={dark} />
+          <ChatInputDemo dark={dark} />
         </ScrollView>
       </SafeAreaView>
     </SafeAreaProvider>
