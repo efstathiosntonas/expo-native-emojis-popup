@@ -85,6 +85,10 @@ final class ReactionPopupOverlayPresenter {
       onHostLost: { [weak self] in
         guard let self, self.active?.id == id else { return }
         self.finish(animated: false)
+      },
+      onEscape: { [weak self] in
+        guard let self, self.active?.id == id else { return }
+        self.finish()
       }
     )
     if case .imperative = completion {

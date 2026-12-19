@@ -7,9 +7,10 @@ final class ReactionPopupOverlayView: UIView {
   let trayView: ReactionPopupContentView
   private let backdropButton = UIButton(type: .custom)
   private let onHostLost: () -> Void
+  private let onEscape: () -> Void
   private(set) var isDragging = true
   private var hasOpened = false
-  private var isClosing = false
+  private(set) var isClosing = false
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
   private var entranceWorkItem: DispatchWorkItem?
   private var hostObserver: CFRunLoopObserver?
@@ -21,11 +22,13 @@ final class ReactionPopupOverlayView: UIView {
     params: ReactionPopupShowParams,
     anchor: ReactionPopupAnchorView,
     onAction: @escaping (ReactionPopupContentView.Action?) -> Void,
-    onHostLost: @escaping () -> Void
+    onHostLost: @escaping () -> Void,
+    onEscape: @escaping () -> Void
   ) {
     self.params = params
     self.anchor = anchor
     self.onHostLost = onHostLost
+    self.onEscape = onEscape
     trayView = ReactionPopupContentView(params: params) { onAction($0) }
 
     super.init(frame: .zero)
@@ -53,6 +56,15 @@ final class ReactionPopupOverlayView: UIView {
   @available(*, unavailable)
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  override func willMove(toWindow newWindow: UIWindow?) {
+    super.willMove(toWindow: newWindow)
+    guard newWindow == nil, let window else { return }
+    let replaced = window.subviews.contains { $0 !== self && ($0 as? ReactionPopupOverlayView)?.isClosing == false }
+    if !replaced {
+      Self.announce(.screenChanged, anchor?.window === window ? anchor : nil)
+    }
   }
 
   override func didMoveToWindow() {
@@ -85,6 +97,9 @@ final class ReactionPopupOverlayView: UIView {
     }
     CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     hostObserver = observer
+    if let window, Self.focusedResponder(in: window) == nil {
+      becomeFirstResponder()
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(checkHost(_:)), name: UIWindow.didBecomeHiddenNotification, object: window
     )
@@ -134,13 +149,16 @@ final class ReactionPopupOverlayView: UIView {
     guard hasOpened, !isDragging, !isClosing else { return }
     backdropButton.isUserInteractionEnabled = params.dismissOnBackdropPress
     backdropButton.isAccessibilityElement = params.dismissOnBackdropPress
-    UIAccessibility.post(notification: .screenChanged, argument: trayView)
+    Self.announce(.screenChanged, trayView)
   }
 
   func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
     isClosing = true
     dismissalCompletion = completion
     stopTrackingHost()
+    if isFirstResponder {
+      resignFirstResponder()
+    }
     entranceWorkItem?.cancel()
     entranceWorkItem = nil
     accessibilityElementsHidden = true
@@ -174,6 +192,37 @@ final class ReactionPopupOverlayView: UIView {
     let completion = dismissalCompletion
     dismissalCompletion = nil
     completion?()
+  }
+
+  static var announce: (UIAccessibility.Notification, Any?) -> Void = {
+    UIAccessibility.post(notification: $0, argument: $1)
+  }
+
+  override var canBecomeFirstResponder: Bool { !isClosing }
+
+  override var keyCommands: [UIKeyCommand]? {
+    let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escapePressed))
+    escape.wantsPriorityOverSystemBehavior = true
+    return [escape]
+  }
+
+  @objc private func escapePressed() {
+    _ = accessibilityPerformEscape()
+  }
+
+  // Escape always closes, like Android Back, even when the backdrop does not.
+  override func accessibilityPerformEscape() -> Bool {
+    guard !isClosing else { return false }
+    onEscape()
+    return true
+  }
+
+  private static func focusedResponder(in view: UIView) -> UIView? {
+    if view.isFirstResponder { return view }
+    for child in view.subviews {
+      if let found = focusedResponder(in: child) { return found }
+    }
+    return nil
   }
 
   private func stopTrackingHost() {
