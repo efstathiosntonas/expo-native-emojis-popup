@@ -54,9 +54,10 @@ type NativeReactionPopupItem = {
   id: string;          // unique identifier returned in result (e.g., 'heart')
 };
 
-type NativeReactionPopupPlacement = 'above' | 'auto' | 'below';
+type NativeReactionPopupPlacement = 'above' | 'auto' | 'below'; // 'above' is an alias of 'auto'
 
 type NativeReactionPopupHaptics = {
+  onHover?: boolean;   // tick each time a drag moves onto another item (default: false)
   onOpen?: boolean;    // haptic on popup open (default: false)
   onPlus?: boolean;    // haptic on plus tap (default: false)
   onSelect?: boolean;  // haptic on emoji select (default: false)
@@ -117,7 +118,7 @@ type ShowReactionPopupParams = {
   haptics?: NativeReactionPopupHaptics;          // haptic feedback config
   items: NativeReactionPopupItem[];              // emoji items to display (required, non-empty)
   onClose?: (result: NativeReactionPopupCloseResult) => void; // called on close with result + cancelled flag
-  onOpen?: () => void;                           // called when popup opens (fires after native call dispatched)
+  onOpen?: () => void;                           // called once native has presented the popup; never when show() rejects
   plusAccessibilityLabel?: string;               // a11y label for plus button (default: 'More reactions')
   plusEnabled?: boolean;                         // show plus button (default: false)
   preferredPlacement?: NativeReactionPopupPlacement; // popup placement (default: 'auto')
@@ -149,15 +150,21 @@ type NativeReactionPopupErrorCode =
 type DragDismissEvent = { nativeEvent: Record<string, never> };
 type DragPlusEvent = { nativeEvent: Record<string, never> };
 type DragSelectEvent = { nativeEvent: { id: string } };
-/** Fired when the user taps (press shorter than long-press threshold) in longPressDrag mode */
+/** A press shorter than the long-press threshold in longPressDrag mode */
 type TapEvent = { nativeEvent: Record<string, never> };
+/** Native rejected dragParams; long press stays off until they are valid */
+type DragParamsErrorEvent = { nativeEvent: { code: NativeReactionPopupErrorCode; message: string } };
+
+// dragParams without onOpen/onClose; the wrapper sets anchorId to its own prop
+type EmojisPopupDragParams = Omit<ShowReactionPopupParams, 'anchorId' | 'onOpen' | 'onClose'> & { anchorId?: string };
 
 type EmojisPopupProps = {
   anchorId: string;                              // unique ID to reference this wrapper view (required)
   children: React.ReactElement;                  // trigger element to wrap (required)
-  dragParams?: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'>; // popup config for drag mode
+  dragParams?: EmojisPopupDragParams;            // popup config for drag mode; anchorId comes from the prop
   gestureMode?: 'none' | 'longPressDrag';        // gesture handling (default: 'none')
   onDragDismiss?: (event: DragDismissEvent) => void; // fired when drag ends without selection
+  onDragParamsError?: (event: DragParamsErrorEvent) => void; // fired when native rejects dragParams; dev builds warn when unset
   onDragPlus?: (event: DragPlusEvent) => void;      // fired when user drags to plus
   onDragSelect?: (event: DragSelectEvent) => void;  // fired when user selects via drag
   onTap?: (event: TapEvent) => void;                // fired on short tap in longPressDrag mode; use to open modal popup via EmojisPopupModule.show()
@@ -245,13 +252,12 @@ Wrap any view in an anchor and use `longPressDrag` for a press-and-drag gesture:
 
 ```tsx
 import { EmojisPopup } from 'expo-native-emojis-popup';
-import type { ShowReactionPopupParams } from 'expo-native-emojis-popup';
+import type { EmojisPopupDragParams } from 'expo-native-emojis-popup';
 
 function MessageBubble({ message }) {
   const anchorId = `message-${message.id}`;
-  const dragParams: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'> = {
-    anchorId,
-    haptics: { onOpen: true, onSelect: true },
+  const dragParams: EmojisPopupDragParams = {
+    haptics: { onHover: true, onOpen: true, onSelect: true },
     items: [
       { emoji: '❤️', emoji_name: 'Red Heart', id: 'heart' },
       { emoji: '👍', emoji_name: 'Thumbs Up', id: 'thumbsup' },
@@ -290,7 +296,7 @@ Enable both interactions on the same button using `gestureMode="longPressDrag"` 
 ```tsx
 <EmojisPopup
   anchorId={anchorId}
-  dragParams={{ anchorId, items: REACTIONS, selectedId: currentReaction, preferredPlacement: 'above' }}
+  dragParams={{ items: REACTIONS, selectedId: currentReaction }}
   gestureMode="longPressDrag"
   onDragSelect={(e) => onReact(e.nativeEvent.id)}
   onDragDismiss={() => {}}
@@ -299,7 +305,6 @@ Enable both interactions on the same button using `gestureMode="longPressDrag"` 
       anchorId,
       items: REACTIONS,
       selectedId: currentReaction,
-      preferredPlacement: 'above',
     });
     if (result.type === 'select') onReact(result.id);
   }}
@@ -311,7 +316,7 @@ Enable both interactions on the same button using `gestureMode="longPressDrag"` 
 ## Placement
 
 - **`auto`** (default) -- positions above the anchor if space allows, otherwise below
-- **`above`** -- forced above with fallback to below if insufficient space
+- **`above`** -- an alias of `auto`; it behaves exactly the same
 - **`below`** -- forced below with fallback to above if insufficient space
 
 All placement modes respect safe area insets and `edgePadding`.
@@ -430,7 +435,7 @@ if (result.type === 'plus') {
 
 ## Key Behaviors
 
-- Popup is singleton -- calling `show()` dismisses any active popup before presenting a new one
+- Only one popup is on screen at a time, across all windows -- opening one with `show()` or a long press dismisses the previous one, whose `show()` resolves with `{ type: 'dismiss' }`
 - Animations respect Reduce Motion (iOS) and Animator Duration Scale (Android)
 - Spring animations for hover effects (stiffness/damping tuned per platform)
 - Hover labels auto-position above the scaled emoji using emojiFontSize for tight spacing
@@ -439,7 +444,7 @@ if (result.type === 'plus') {
 - Backdrop tap dismisses by default (configurable via `dismissOnBackdropPress`)
 - Drag release outside popup stays open and converts to tap mode by default (configurable via `dismissOnDragOut`)
 - Items overflow horizontally via native scroll view when they exceed the popup width (capped to screen minus `edgePadding`); content is clipped to the tray. Tap mode finger-scrolls the row; `longPressDrag` auto-scrolls when the finger reaches either edge so every emoji stays reachable
-- `onOpen` fires after the native call is dispatched (the native presentation begins on the next main thread frame)
+- `onOpen` fires once native has presented the popup; it never fires when `show()` rejects
 - `onClose` fires after the popup is fully dismissed, receiving a `NativeReactionPopupCloseResult` with a `cancelled` boolean
-- `onOpen` and `onClose` are JS-side callbacks stripped before passing params to native -- they are not native events
+- `onOpen` and `onClose` are JS-side callbacks stripped before passing params to native; `onOpen` is driven by a per-request native event
 - Color values support hex strings: #RGB, #RGBA, #RRGGBB, #RRGGBBAA

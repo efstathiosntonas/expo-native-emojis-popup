@@ -5,6 +5,7 @@ export type NativeReactionPopupItem = {
   emoji_name: string;
 };
 
+/** 'above' is an alias of 'auto': above the anchor when it fits, otherwise below. */
 export type NativeReactionPopupPlacement = 'above' | 'below' | 'auto';
 
 export type NativeReactionPopupHaptics = {
@@ -94,6 +95,7 @@ export type ShowReactionPopupParams = {
   edgePadding?: number;
   plusEnabled?: boolean;
   plusAccessibilityLabel?: string;
+  /** Defaults to 'auto'. 'above' behaves exactly like 'auto'. */
   preferredPlacement?: NativeReactionPopupPlacement;
   haptics?: NativeReactionPopupHaptics;
   animation?: NativeReactionPopupAnimation;
