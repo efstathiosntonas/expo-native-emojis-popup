@@ -64,15 +64,23 @@ steps:
       text: More reactions
   - assert:
       visible:
-        text: Plus tapped (tap)
+        id: dual-mode-result
+        text: { equals: Plus tapped (tap) }
   - tap:
       id: dual-mode-trigger
+  # The backdrop gets its label after entry and loses it as soon as exit starts.
+  # Check a tray item too so we wait for the tray itself to disappear.
+  - await: { visible: { text: { equals: Like } } }
+  - await: { exists: { text: Dismiss reactions } }
   - tool: button
     args:
       button: back
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { hidden: { text: { equals: Like } } }
   - assert:
-      hidden:
-        text: Dismiss reactions
+      visible:
+        id: dual-mode-result
+        text: { equals: Plus tapped (tap) }
   - tool: gesture-custom
     args:
       events:
@@ -83,12 +91,17 @@ steps:
           x: 0.39
           y: 0.785
           delayMs: 850
+  - await: { visible: { text: { equals: Like } } }
+  - await: { exists: { text: Dismiss reactions } }
   - tap:
       x: 0.1
       y: 0.24
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { hidden: { text: { equals: Like } } }
   - assert:
-      hidden:
-        text: Dismiss reactions
+      visible:
+        id: dual-mode-result
+        text: { equals: Plus tapped (tap) }
   - tap:
       id: theme-toggle
   - tap:
@@ -145,9 +158,11 @@ steps:
       direction: down
   - tap:
       id: facebook-trigger
-  - assert:
-      hidden:
-        text: Dismiss reactions
+  # A short tap must leave the drag-only trigger exposed after the UI settles.
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - assert: { hidden: { text: { equals: Like } } }
+  - assert: { hidden: { text: Dismiss reactions } }
+  - assert: { visible: { id: facebook-trigger } }
   - long-press:
       on: { id: facebook-trigger }
       duration: 850
@@ -177,7 +192,8 @@ steps:
       text: Add custom reaction
   - assert:
       visible:
-        text: Plus tapped
+        id: colorful-result
+        text: { equals: Plus tapped }
   - scroll-to:
       target:
         id: centered-trigger
@@ -188,15 +204,18 @@ steps:
       text: Angry
   - assert:
       visible:
-        text: 😡  Angry
+        id: centered-result
+        text: { equals: 😡  Angry }
   - tap:
       id: centered-trigger
+  - await: { visible: { text: { equals: Like } } }
+  - await: { exists: { text: Dismiss reactions } }
   - tool: button
     args:
       button: back
-  - assert:
-      hidden:
-        text: Dismiss reactions
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { hidden: { text: { equals: Like } } }
   - assert:
       visible:
-        text: 😡  Angry
+        id: centered-result
+        text: { equals: 😡  Angry }
