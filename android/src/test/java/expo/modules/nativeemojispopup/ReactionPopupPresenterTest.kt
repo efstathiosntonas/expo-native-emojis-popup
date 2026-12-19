@@ -74,8 +74,7 @@ class ReactionPopupPresenterTest {
     Mockito.`when`(react.isBridgeless).thenReturn(true)
     anchor = EmojisPopupWrapper(ThemedReactContext(react, activity, null, 0), app).apply {
       anchorId = params.anchorId
-      gestureMode = "longPressDrag"
-      updateDragParams(config)
+      enableDrag(config)
     }
     activity.setContentView(anchor, ViewGroup.LayoutParams(120, 80))
     idle()
@@ -89,6 +88,23 @@ class ReactionPopupPresenterTest {
     } finally {
       eventSink.close()
     }
+  }
+
+  // Mirrors Expo: props are stored first, then OnViewDidUpdateProps applies them.
+  private fun EmojisPopupWrapper.enableDrag(options: Map<String, Any?>) {
+    gestureProps.mode = "longPressDrag"
+    gestureProps.updateDragParams(options)
+    onViewDidUpdateProps()
+  }
+
+  private fun EmojisPopupWrapper.setGestureMode(mode: String) {
+    gestureProps.mode = mode
+    onViewDidUpdateProps()
+  }
+
+  private fun EmojisPopupWrapper.setDragParams(options: Map<String, Any?>?) {
+    gestureProps.updateDragParams(options)
+    onViewDidUpdateProps()
   }
 
   private fun idle(ms: Long = 500) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
@@ -168,7 +184,7 @@ class ReactionPopupPresenterTest {
     touch(anchor, MotionEvent.ACTION_DOWN, down)
     idle()
     assertEquals(1, overlays().size)
-    anchor.updateDragParams(null)
+    anchor.setDragParams(null)
     idle()
     assertTrue(overlays().isEmpty())
     assertEquals(listOf("onDragDismiss"), events)
@@ -225,7 +241,7 @@ class ReactionPopupPresenterTest {
     touch(anchor, MotionEvent.ACTION_DOWN, SystemClock.uptimeMillis())
     idle()
     assertTrue(replacement.isCompleted)
-    anchor.gestureMode = "none"
+    anchor.setGestureMode("none")
     assertEquals(1, endings.size)
     reactRoot.removeView(anchor)
     assertEquals(listOf(MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_CANCEL), endings)
@@ -269,7 +285,7 @@ class ReactionPopupPresenterTest {
     mountUnderReact({}, { endings.add(it.actionMasked) }, {})
     touch(anchor, MotionEvent.ACTION_DOWN, SystemClock.uptimeMillis())
     idle()
-    anchor.updateDragParams(null)
+    anchor.setDragParams(null)
     idle()
     assertTrue(endings.isEmpty())
     val next = SystemClock.uptimeMillis()
@@ -371,8 +387,7 @@ class ReactionPopupPresenterTest {
   @Test fun nestedHoldBelongsToTheInnerWrapperThroughRelease() {
     val inner = EmojisPopupWrapper(anchor.context, anchor.appContext).apply {
       anchorId = "inner"
-      gestureMode = "longPressDrag"
-      updateDragParams(config + ("anchorId" to anchorId))
+      enableDrag(config + ("anchorId" to anchorId))
     }
     anchor.addView(inner, 100, 60)
     idle()
@@ -393,8 +408,7 @@ class ReactionPopupPresenterTest {
   @Test fun rebindingDropsOldWrapperEventsWhetherDraggingOrConverted() {
     for (converted in listOf(false, true)) {
       anchor.anchorId = "row"
-      anchor.gestureMode = "longPressDrag"
-      anchor.updateDragParams(config)
+      anchor.enableDrag(config)
       val down = SystemClock.uptimeMillis()
       touch(anchor, MotionEvent.ACTION_DOWN, down)
       idle()
@@ -418,7 +432,7 @@ class ReactionPopupPresenterTest {
   @Test fun changingValidOptionsDoesNotRetargetAnActiveTouch() {
     val down = SystemClock.uptimeMillis()
     touch(anchor, MotionEvent.ACTION_DOWN, down)
-    anchor.updateDragParams(config + ("dismissOnDragOut" to true))
+    anchor.setDragParams(config + ("dismissOnDragOut" to true))
     idle()
     touch(anchor, MotionEvent.ACTION_UP, down)
     idle()

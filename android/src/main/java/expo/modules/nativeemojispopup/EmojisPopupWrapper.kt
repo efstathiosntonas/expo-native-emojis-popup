@@ -20,8 +20,6 @@ class EmojisPopupWrapper(
   context: Context,
   appContext: AppContext,
 ) : ExpoView(context, appContext) {
-  private val moduleAppContext = appContext
-
   init {
     clipChildren = false
     clipToPadding = false
@@ -54,20 +52,10 @@ class EmojisPopupWrapper(
 
   internal val gestureProps = GestureProps()
 
-  var gestureMode: String
+  val gestureMode: String
     get() = gestureProps.mode
-    set(value) {
-      gestureProps.mode = value
-      onViewDidUpdateProps()
-    }
 
-  fun updateDragParams(value: Map<String, Any?>?) {
-    gestureProps.updateDragParams(value)
-    onViewDidUpdateProps()
-  }
-
-  // Expo iterates the changed props in map order. Wait for the new anchor ID before
-  // revoking options so a dismissal cannot reach a recycled row's new listener.
+  // Revoke options only after the batch so a dismissal can't reach a recycled row.
   internal fun onViewDidUpdateProps() {
     val optionsRemoved = gestureProps.params == null && (press?.params != null || dragToken != null)
     if (gestureMode != DRAG_MODE || optionsRemoved) {
@@ -104,24 +92,20 @@ class EmojisPopupWrapper(
     val params = current.params ?: return
     current.params = null // A failed attempt must not be retried on UP.
     mainHandler.removeCallbacks(longPressRunnable)
-    val token = ReactionPopupPresenter.showForDrag(
-      moduleAppContext.currentActivity, params, this,
+    dragToken = ReactionPopupPresenter.showForDrag(
+      appContext.currentActivity, params, this,
     ) { action -> onDragComplete(params.anchorId, action) } ?: return
-    if (press !== current) return ReactionPopupPresenter.cancelDrag(token)
 
-    dragToken = token
     current.ownsStream = true
     val cancel = cancellationFor(event)
     try {
-      // React's root observes UP before its children. A queued UP beating the timer
-      // can still cancel the Android child, but React has already ended that gesture.
+      // React has already ended a gesture whose UP beat the timer.
       if (event.actionMasked != MotionEvent.ACTION_UP) cancelReactTouch(current, cancel)
-      // Route cancellation through ViewGroup so it also clears the child touch target.
-      if (press === current) cancelChildTouch(cancel)
+      cancelChildTouch(cancel)
     } finally {
       cancel.recycle()
     }
-    if (press === current) parent?.requestDisallowInterceptTouchEvent(true)
+    parent?.requestDisallowInterceptTouchEvent(true)
   }
 
   private fun cancelReactTouch(current: Press, cancel: MotionEvent) {
@@ -139,8 +123,7 @@ class EmojisPopupWrapper(
   }
 
   private fun cancelChildTouch(cancel: MotionEvent) {
-    // ViewGroup skips its normal coordinate transform for CANCEL. The public
-    // wrapper accepts a single child, which may itself be translated or scaled.
+    // ViewGroup skips its coordinate transform for CANCEL, so map into the single child.
     if (childCount == 1) {
       val child = getChildAt(0)
       cancel.offsetLocation((scrollX - child.left).toFloat(), (scrollY - child.top).toFloat())
@@ -152,8 +135,7 @@ class EmojisPopupWrapper(
     super.dispatchTouchEvent(cancel)
   }
 
-  // A hold only starts on a single pointer. Construct at the raw point before
-  // applying the local offset to preserve both coordinate spaces and pointer ID.
+  // Build at the raw point, then localise, keeping both coordinate spaces and the pointer ID.
   private fun cancellationFor(event: MotionEvent): MotionEvent {
     val pointer = MotionEvent.PointerProperties().also { event.getPointerProperties(0, it) }
     val coords = MotionEvent.PointerCoords().also {
@@ -182,7 +164,6 @@ class EmojisPopupWrapper(
       (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_MOVE)
     ) {
       startHold(current, event)
-      if (press !== current) return true
     }
     if (current.ownsStream) {
       val token = dragToken
@@ -209,8 +190,7 @@ class EmojisPopupWrapper(
       MotionEvent.ACTION_DOWN -> {
         if (!handled) finishTouch()
         else if (current.params != null) {
-          // DOWN bubbles back out through the ancestors. Retire their pending
-          // recognizers while leaving ViewGroup's actual child target intact.
+          // Retire ancestors' pending holds; their child touch target stays intact.
           ancestors.filterIsInstance<EmojisPopupWrapper>().forEach { it.retirePendingPress() }
           mainHandler.postAtTime(longPressRunnable, current.deadline)
         }
@@ -280,7 +260,6 @@ class EmojisPopupWrapper(
   override fun onDetachedFromWindow() {
     cancelTouch()
     unregisterCurrentAnchor()
-    ReactionPopupPresenter.anchorDetached(this)
     super.onDetachedFromWindow()
   }
 
