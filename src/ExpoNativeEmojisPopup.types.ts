@@ -26,6 +26,7 @@ export type NativeReactionPopupStyle = {
   borderColor?: string;
   borderRadius?: number;
   borderWidth?: number;
+  /** Android shadow elevation (set to 0 to disable the shadow). Sets z-position on iOS. */
   elevation?: number;
   emojiFontSize?: number;
   emojiPopScale?: number;
@@ -42,10 +43,15 @@ export type NativeReactionPopupStyle = {
   plusBackgroundColor?: string;
   plusIconColor?: string;
   plusPressedBackgroundColor?: string;
+  /** Shadow color on iOS and Android API 28 and later. */
   shadowColor?: string;
+  /** iOS only. */
   shadowOffsetX?: number;
+  /** iOS only. */
   shadowOffsetY?: number;
+  /** iOS only. */
   shadowOpacity?: number;
+  /** iOS only. */
   shadowRadius?: number;
   hoverScale?: number;
   hoverTranslationY?: number;
@@ -61,6 +67,7 @@ export type ShowReactionPopupParams = {
   anchorId: string;
   items: NativeReactionPopupItem[];
   selectedId?: string | null;
+  /** Center on both axes within the safe area, ignoring preferredPlacement. */
   centerOnScreen?: boolean;
   dismissOnBackdropPress?: boolean;
   dismissOnDragOut?: boolean;
@@ -73,7 +80,9 @@ export type ShowReactionPopupParams = {
   style?: NativeReactionPopupStyle;
   showLabels?: boolean;
   hideLabelsInSafeArea?: boolean;
+  /** Runs after dispatch. Callback errors are logged and do not change the show promise. */
   onOpen?: () => void;
+  /** Runs once, with a cancelled dismissal on failure. Callback errors are logged separately. */
   onClose?: (result: NativeReactionPopupCloseResult) => void;
 };
 
