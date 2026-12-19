@@ -38,29 +38,34 @@ function toCloseResult(result: NativeReactionPopupResult): NativeReactionPopupCl
   return { type: 'dismiss', cancelled: true };
 }
 
+// A callback typed as returning void can still return a rejected promise.
+async function notify<Args extends unknown[]>(
+  name: 'onOpen' | 'onClose',
+  callback: (...args: Args) => void,
+  ...args: Args
+) {
+  try {
+    await callback(...args);
+  } catch (error) {
+    console.error(`EmojisPopupModule.${name} failed`, error);
+  }
+}
+
 const EmojisPopupModule: EmojisPopupModuleType = {
   dismiss() {
     return getModule().dismiss();
   },
   async show(params) {
     const { onOpen, onClose, ...nativeParams } = params;
-
-    const showPromise = getModule().show(nativeParams);
-
-    // Fire onOpen after the native call is dispatched.
-    // The native presentation begins on the next main thread frame.
-    onOpen?.();
-
-    let result: NativeReactionPopupResult;
+    let result: NativeReactionPopupResult = { type: 'dismiss' };
     try {
-      result = await showPromise;
-    } catch (error) {
-      onClose?.({ type: 'dismiss', cancelled: true });
-      throw error;
+      const pending = getModule().show(nativeParams);
+      if (onOpen) void notify('onOpen', onOpen);
+      result = await pending;
+      return result;
+    } finally {
+      if (onClose) void notify('onClose', onClose, toCloseResult(result));
     }
-
-    onClose?.(toCloseResult(result));
-    return result;
   },
 };
 
