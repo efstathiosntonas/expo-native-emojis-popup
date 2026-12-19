@@ -186,6 +186,16 @@ final class ReactionPopupOverlayView: UIView {
 
   static func availableBounds(in window: UIWindow, params: ReactionPopupShowParams) -> CGRect? {
     let safe = window.bounds.inset(by: window.safeAreaInsets)
+    if let keyboard = ReactionPopupKeyboard.shared.frame(in: window) {
+      var above = safe
+      above.size.height = max(0, min(safe.maxY, keyboard.minY) - safe.minY)
+      // Too little room above the keyboard: fall back to the safe area.
+      if let area = paddedArea(above, params: params) { return area }
+    }
+    return paddedArea(safe, params: params)
+  }
+
+  private static func paddedArea(_ safe: CGRect, params: ReactionPopupShowParams) -> CGRect? {
     let style = params.style
     guard safe.size.width - 2 * params.edgePadding >= style.itemSize + 2 * style.paddingHorizontal,
           safe.size.height - 2 * params.edgePadding >= style.itemSize + 2 * style.paddingVertical else {

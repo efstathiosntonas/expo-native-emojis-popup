@@ -6,6 +6,12 @@ public class ExpoNativeEmojisPopupModule: Module {
 
     Events("onOpen")
 
+    OnCreate {
+      DispatchQueue.main.async {
+        ReactionPopupKeyboard.startTracking()
+      }
+    }
+
     AsyncFunction("show") { (options: [String: Any], requestId: String?, promise: Promise) in
       MainActor.assumeIsolated {
         do {
