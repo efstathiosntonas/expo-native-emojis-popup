@@ -6,6 +6,7 @@ import { ColorfulDemo } from './components/ColorfulDemo';
 import { DarkMinimalDemo } from './components/DarkMinimalDemo';
 import { DualModeDemo } from './components/DualModeDemo';
 import { FacebookStyleDemo } from './components/FacebookStyleDemo';
+import { InputDemo } from './components/InputDemo';
 import { JsContractDemo } from './components/JsContractDemo';
 import { OverflowScrollDemo } from './components/OverflowScrollDemo';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -23,6 +24,7 @@ export default function App() {
       <SafeAreaView style={[styles.container, { backgroundColor: bg }]}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           <Text style={[styles.title, { color: textColor }]}>expo-native-emojis-popup</Text>
@@ -39,6 +41,7 @@ export default function App() {
           <ColorfulDemo dark={dark} />
           <CenteredDemo dark={dark} />
           <JsContractDemo dark={dark} />
+          <InputDemo dark={dark} />
         </ScrollView>
       </SafeAreaView>
     </SafeAreaProvider>
