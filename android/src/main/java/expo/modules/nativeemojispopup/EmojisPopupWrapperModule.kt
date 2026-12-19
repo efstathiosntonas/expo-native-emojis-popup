@@ -20,7 +20,7 @@ class EmojisPopupWrapperModule : Module() {
         }
 
         Prop("dragParams") { view: EmojisPopupWrapper, params: Map<String, Any?>? ->
-          view.dragParams = params
+          view.updateDragParams(params)
         }
       }
     }
