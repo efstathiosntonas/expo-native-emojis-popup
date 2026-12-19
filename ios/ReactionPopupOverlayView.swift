@@ -12,7 +12,8 @@ final class ReactionPopupOverlayView: UIView {
   private var isClosing = false
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
   private var entranceWorkItem: DispatchWorkItem?
-  private var geometryLink: CADisplayLink?
+  private var hostObserver: CFRunLoopObserver?
+  private(set) var hostCheckCount = 0
   private var lastAvailableBounds: CGRect?
   private var dismissalCompletion: (() -> Void)?
 
@@ -57,6 +58,7 @@ final class ReactionPopupOverlayView: UIView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     guard window == nil else { return }
+    stopTrackingHost()
     if !isClosing {
       onHostLost()
     }
@@ -75,12 +77,14 @@ final class ReactionPopupOverlayView: UIView {
     setNeedsLayout()
     layoutIfNeeded()
 
-    // An ancestor scroll or transform can move the anchor without laying out
-    // this window-level sibling. Track only while the popup is on screen.
-    let link = CADisplayLink(target: self, selector: #selector(checkHost(_:)))
-    link.preferredFramesPerSecond = 30
-    link.add(to: .main, forMode: .common)
-    geometryLink = link
+    // Re-check the anchor after each main run loop pass, before Core Animation commits.
+    let observer = CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_000
+    ) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.checkHost(nil) }
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    hostObserver = observer
     NotificationCenter.default.addObserver(
       self, selector: #selector(checkHost(_:)), name: UIWindow.didBecomeHiddenNotification, object: window
     )
@@ -136,9 +140,7 @@ final class ReactionPopupOverlayView: UIView {
   func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
     isClosing = true
     dismissalCompletion = completion
-    geometryLink?.invalidate()
-    geometryLink = nil
-    NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeHiddenNotification, object: nil)
+    stopTrackingHost()
     entranceWorkItem?.cancel()
     entranceWorkItem = nil
     accessibilityElementsHidden = true
@@ -174,6 +176,14 @@ final class ReactionPopupOverlayView: UIView {
     completion?()
   }
 
+  private func stopTrackingHost() {
+    if let hostObserver {
+      CFRunLoopObserverInvalidate(hostObserver)
+    }
+    hostObserver = nil
+    NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeHiddenNotification, object: nil)
+  }
+
   static func availableBounds(in window: UIWindow, params: ReactionPopupShowParams) -> CGRect? {
     let safe = window.bounds.inset(by: window.safeAreaInsets)
     let style = params.style
@@ -184,7 +194,10 @@ final class ReactionPopupOverlayView: UIView {
     return safe.insetBy(dx: params.edgePadding, dy: params.edgePadding)
   }
 
-  @objc private func checkHost(_ sender: Any) {
+  @objc func checkHost(_ sender: Any?) {
+    guard !isClosing else { return }
+    hostCheckCount += 1
+    window?.layoutIfNeeded()
     if !isClosing && !updateGeometry() {
       onHostLost()
     }

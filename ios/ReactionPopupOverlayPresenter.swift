@@ -135,16 +135,6 @@ final class ReactionPopupOverlayPresenter {
     finish(animated: false)
   }
 
-  func anchorDidDetach(_ anchor: ReactionPopupAnchorView) {
-    guard let session = active, session.overlay.anchor === anchor else { return }
-    // UIKit can remove and reinsert a row in one update. Keep its event dispatcher
-    // alive until the move completes, then close only the original presentation.
-    DispatchQueue.main.async { [weak self] in
-      guard self?.active?.id == session.id, anchor.window !== session.overlay.window else { return }
-      self?.finish(animated: false)
-    }
-  }
-
   private func finish(animated: Bool = true, action: Action? = nil) {
     guard let session = active else { return }
     active = nil

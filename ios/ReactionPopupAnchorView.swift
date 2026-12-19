@@ -128,9 +128,6 @@ class ReactionPopupAnchorView: ExpoView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     refreshRegistration()
-    if window == nil {
-      ReactionPopupOverlayPresenter.shared.anchorDidDetach(self)
-    }
   }
 
   override func didMoveToSuperview() {
