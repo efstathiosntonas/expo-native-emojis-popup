@@ -8,9 +8,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.Size
+import android.util.TypedValue
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -19,12 +19,20 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
-internal fun View.dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+internal fun View.px(value: Float): Float = value * resources.displayMetrics.density
+
+internal fun View.dp(value: Float): Int = px(value).roundToInt()
+
+internal fun View.strokePx(width: Float): Int = if (width > 0f) dp(width).coerceAtLeast(1) else 0
 
 internal fun popupAnimationsEnabled(): Boolean =
   Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
@@ -45,8 +53,8 @@ class ReactionPopupLayout(
   private val targets = mutableListOf<ReactionButton>()
   private val entranceTargets = mutableSetOf<ReactionButton>()
   private var hoveredTarget: ReactionButton? = null
-  private val runningAnimations = mutableMapOf<ReactionButton, List<SpringAnimation>>()
-  private val hoverLabelView: TextView
+  private val previews = mutableMapOf<ReactionButton, PreviewSprings>()
+  private val hoverLabelView: HoverLabelView
   private var labelVisible = false
   private val scrollView: HorizontalScrollView
   private val row: LinearLayout
@@ -55,35 +63,17 @@ class ReactionPopupLayout(
   private var trackingDrag = false
   private var lastDragRawX = 0f
   private var lastDragRawY = 0f
-  private var autoScrollVelocity = 0
+  private var autoScrollVelocity = 0f
   private var autoScrollActive = false
-  private val autoScrollHandler = Handler(Looper.getMainLooper())
-  private val autoScrollRunnable = object : Runnable {
-    override fun run() {
-      val maxScroll = autoScrollMaxScroll()
-      if (autoScrollVelocity == 0 || maxScroll <= 0) {
-        autoScrollActive = false
-        return
-      }
-      val newX = (scrollView.scrollX + autoScrollVelocity).coerceIn(0, maxScroll)
-      if (newX == scrollView.scrollX) {
-        autoScrollActive = false
-        return
-      }
-      scrollView.scrollX = newX
-      updateHover(lastDragRawX, lastDragRawY)
-      if (autoScrollVelocity != 0) {
-        autoScrollHandler.postDelayed(this, AUTO_SCROLL_FRAME_MS)
-      } else {
-        autoScrollActive = false
-      }
-    }
-  }
+  private var autoScrollLastFrameNanos = 0L
+  private var autoScrollRemainder = 0f
+  private var autoScrolling = false
+  private val autoScrollFrame = Choreographer.FrameCallback(::stepAutoScroll)
 
   init {
     clipChildren = false
     clipToPadding = false
-    elevation = params.style.elevation
+    elevation = px(params.style.elevation)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       outlineAmbientShadowColor = params.style.shadowColor
       outlineSpotShadowColor = params.style.shadowColor
@@ -92,7 +82,7 @@ class ReactionPopupLayout(
       shape = GradientDrawable.RECTANGLE
       cornerRadius = dp(params.style.borderRadius).toFloat()
       setColor(params.style.backgroundColor)
-      setStroke(dp(params.style.borderWidth), params.style.borderColor)
+      setStroke(strokePx(params.style.borderWidth), params.style.borderColor)
     }
     setPadding(
       dp(params.style.paddingHorizontal),
@@ -134,9 +124,9 @@ class ReactionPopupLayout(
       row.addView(makePlusTarget())
     }
 
-    hoverLabelView = TextView(context).apply {
+    hoverLabelView = HoverLabelView(context).apply {
       setTextColor(params.style.hoverLabelColor)
-      textSize = params.style.hoverLabelFontSize
+      setTextSize(TypedValue.COMPLEX_UNIT_DIP, params.style.hoverLabelFontSize)
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       gravity = Gravity.CENTER
       setPadding(
@@ -158,7 +148,9 @@ class ReactionPopupLayout(
       )
     }
     addView(hoverLabelView)
-    scrollView.setOnScrollChangeListener { _, _, _, _, _ -> updateHoverLabel(animated = false) }
+    scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
+      if (!autoScrolling) updateHoverLabel(animated = false)
+    }
   }
 
   fun animateIn() {
@@ -184,9 +176,11 @@ class ReactionPopupLayout(
     entranceTargets.forEach { it.resetEntrance() }
     entranceTargets.clear()
     if (!enabled) return
+    val popDuration = maxOf(MIN_POP_DURATION_MS, (params.animation.openDurationMs * 0.9f).roundToLong())
+    val riseDuration = (popDuration * POP_RISE_FRACTION).roundToLong()
     for (index in 0 until minOf(targets.size, MAX_ANIMATED_TARGETS)) {
       val button = targets[index]
-      if (button === hoveredTarget || runningAnimations.containsKey(button)) continue
+      if (button === hoveredTarget || previews[button]?.isRunning == true) continue
 
       entranceTargets.add(button)
       button.alpha = 0f
@@ -200,13 +194,13 @@ class ReactionPopupLayout(
         .scaleX(params.animation.emojiPopScale)
         .scaleY(params.animation.emojiPopScale)
         .setStartDelay(delay.coerceAtMost(MAX_ITEM_STAGGER_DELAY_MS))
-        .setDuration(108L)
+        .setDuration(riseDuration)
         .withEndAction {
           button.animate()
             .scaleX(1f)
             .scaleY(1f)
             .setStartDelay(0L)
-            .setDuration(51L)
+            .setDuration(popDuration - riseDuration)
             .start()
         }
         .start()
@@ -229,8 +223,7 @@ class ReactionPopupLayout(
     hoverLabelView.animate().cancel()
     entranceTargets.forEach { it.animate().cancel() }
     entranceTargets.clear()
-    runningAnimations.values.forEach { springs -> springs.forEach { it.cancel() } }
-    runningAnimations.clear()
+    previews.values.forEach { it.cancel() }
   }
 
   override fun onDetachedFromWindow() {
@@ -282,7 +275,9 @@ class ReactionPopupLayout(
       accessibilityLabel = item.emojiName,
       baseColor = if (selected) params.style.itemSelectedBackgroundColor else params.style.itemBackgroundColor,
       pressedColor = params.style.itemPressedBackgroundColor,
-      textColor = 0xFF000000.toInt(),
+      textColor = contrastingTextColor(
+        ColorUtils.compositeColors(params.style.itemBackgroundColor, params.style.backgroundColor),
+      ),
       action = ReactionAction.Select(item.id),
     ).apply { isSelected = selected }
   }
@@ -308,7 +303,7 @@ class ReactionPopupLayout(
     ReactionButton(context, action).apply {
       gravity = Gravity.CENTER
       text = title
-      textSize = params.style.emojiFontSize
+      setTextSize(TypedValue.COMPLEX_UNIT_DIP, params.style.emojiFontSize)
       typeface = Typeface.DEFAULT
       contentDescription = accessibilityLabel
       isFocusable = true
@@ -371,19 +366,19 @@ class ReactionPopupLayout(
       return
     }
 
-    val maxSpeed = dp(AUTO_SCROLL_MAX_SPEED_DP).toFloat()
-    var velocity = 0
+    val maxSpeed = px(AUTO_SCROLL_MAX_SPEED_DP_PER_S)
+    var velocity = 0f
 
     if (pointX < edgeZone && scrollView.scrollX > 0) {
       val penetration = ((edgeZone - pointX) / edgeZone).coerceIn(0f, 1f)
-      velocity = -(maxSpeed * penetration).toInt()
+      velocity = -maxSpeed * penetration
     } else if (pointX > width - edgeZone && scrollView.scrollX < maxScroll) {
       val penetration = ((pointX - (width - edgeZone)) / edgeZone).coerceIn(0f, 1f)
-      velocity = (maxSpeed * penetration).toInt()
+      velocity = maxSpeed * penetration
     }
 
     autoScrollVelocity = velocity
-    if (velocity == 0) {
+    if (velocity == 0f) {
       stopAutoScroll()
     } else {
       startAutoScroll()
@@ -395,13 +390,52 @@ class ReactionPopupLayout(
       return
     }
     autoScrollActive = true
-    autoScrollHandler.post(autoScrollRunnable)
+    autoScrollLastFrameNanos = 0L
+    autoScrollRemainder = 0f
+    Choreographer.getInstance().postFrameCallback(autoScrollFrame)
   }
 
   private fun stopAutoScroll() {
-    autoScrollVelocity = 0
+    autoScrollVelocity = 0f
     autoScrollActive = false
-    autoScrollHandler.removeCallbacks(autoScrollRunnable)
+    Choreographer.getInstance().removeFrameCallback(autoScrollFrame)
+  }
+
+  private fun stepAutoScroll(frameTimeNanos: Long) {
+    if (!autoScrollActive) return
+    val elapsed = if (autoScrollLastFrameNanos == 0L) {
+      AUTO_SCROLL_NOMINAL_FRAME_S
+    } else {
+      ((frameTimeNanos - autoScrollLastFrameNanos) / 1e9f).coerceIn(0f, AUTO_SCROLL_MAX_FRAME_S)
+    }
+    autoScrollLastFrameNanos = frameTimeNanos
+    val maxScroll = autoScrollMaxScroll()
+    if (autoScrollVelocity == 0f || maxScroll <= 0) {
+      stopAutoScroll()
+      return
+    }
+
+    val delta = autoScrollVelocity * elapsed + autoScrollRemainder
+    val step = delta.toInt()
+    autoScrollRemainder = delta - step
+    val newX = (scrollView.scrollX + step).coerceIn(0, maxScroll)
+    if (step != 0 && newX == scrollView.scrollX) {
+      stopAutoScroll()
+      return
+    }
+    if (newX != scrollView.scrollX) {
+      autoScrolling = true
+      try {
+        scrollView.scrollX = newX
+      } finally {
+        autoScrolling = false
+      }
+      // A changed target places the label itself, so position it at most once per frame.
+      val previous = hoveredTarget
+      updateHover(lastDragRawX, lastDragRawY)
+      if (hoveredTarget === previous) updateHoverLabel(animated = false)
+    }
+    if (autoScrollActive) Choreographer.getInstance().postFrameCallback(autoScrollFrame)
   }
 
   fun clearHover() {
@@ -426,10 +460,10 @@ class ReactionPopupLayout(
   }
 
   private fun animatePreview(button: ReactionButton, active: Boolean) {
-    runningAnimations.remove(button)?.forEach { it.cancel() }
     val scale = if (active) params.style.hoverScale else 1f
     val lift = if (active) -dp(params.style.hoverTranslationY).toFloat() else 0f
     if (!popupAnimationsEnabled()) {
+      previews[button]?.cancel()
       button.translationZ = if (active) 2f else 0f
       button.scaleX = scale
       button.scaleY = scale
@@ -439,24 +473,35 @@ class ReactionPopupLayout(
 
     // A returning button draws behind the current preview, above resting siblings.
     button.translationZ = if (active) 2f else 1f
-    val springs = listOf(
-      SpringAnimation(button, DynamicAnimation.SCALE_X, scale),
-      SpringAnimation(button, DynamicAnimation.SCALE_Y, scale),
-      SpringAnimation(button, DynamicAnimation.TRANSLATION_Y, lift),
-    )
-    runningAnimations[button] = springs
-    var remaining = springs.size
-    springs.forEach { animation ->
-      animation.spring.stiffness = if (active) 600f else 800f
-      animation.spring.dampingRatio = if (active) 0.55f else 0.7f
-      animation.addEndListener { _, cancelled, _, _ ->
-        if (!cancelled && --remaining == 0) {
-          runningAnimations.remove(button)
-          if (button !== hoveredTarget) button.translationZ = 0f
+    previews.getOrPut(button) { PreviewSprings(button) }.animateTo(scale, lift, active)
+  }
+
+  private inner class PreviewSprings(private val button: ReactionButton) {
+    private val springs = listOf(DynamicAnimation.SCALE_X, DynamicAnimation.SCALE_Y, DynamicAnimation.TRANSLATION_Y)
+      .map { property ->
+        SpringAnimation(button, property).apply {
+          spring = SpringForce()
+          addEndListener { _, cancelled, _, _ ->
+            if (!cancelled && !isRunning && button !== hoveredTarget) button.translationZ = 0f
+          }
         }
       }
-      animation.start()
+
+    val isRunning: Boolean
+      get() = springs.any { it.isRunning }
+
+    // Retargeting a running spring keeps its velocity.
+    fun animateTo(scale: Float, lift: Float, active: Boolean) {
+      springs.forEach {
+        it.spring.stiffness = if (active) 600f else 800f
+        it.spring.dampingRatio = if (active) 0.55f else 0.7f
+      }
+      springs[0].animateToFinalPosition(scale)
+      springs[1].animateToFinalPosition(scale)
+      springs[2].animateToFinalPosition(lift)
     }
+
+    fun cancel() = springs.forEach { it.cancel() }
   }
 
   private fun updateHoverLabel(animated: Boolean) {
@@ -484,11 +529,13 @@ class ReactionPopupLayout(
         MeasureSpec.makeMeasureSpec(scrollView.width, MeasureSpec.AT_MOST),
         MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
       )
+      hoverLabelView.layout(
+        paddingLeft, paddingTop, paddingLeft + hoverLabelView.measuredWidth, paddingTop + hoverLabelView.measuredHeight,
+      )
     }
 
     val centerY = scrollView.top + row.top + button.top + button.height / 2f - scrollView.scrollY
-    val glyphTop = centerY - dp(params.style.hoverTranslationY) -
-      dp(params.style.emojiFontSize) * params.style.hoverScale / 2f
+    val glyphTop = centerY - hoverLiftOverhang()
     val top = glyphTop - hoverLabelView.measuredHeight - dp(4f)
     if (params.hideLabelsInSafeArea) {
       getLocationInWindow(location)
@@ -498,9 +545,21 @@ class ReactionPopupLayout(
       if (location[1] + top * scaleY < safeTop) return false
     }
 
-    hoverLabelView.x = scrollView.left + centerX - hoverLabelView.measuredWidth / 2f
+    hoverLabelView.x = clampLabelX(scrollView.left + centerX - hoverLabelView.measuredWidth / 2f)
     hoverLabelView.y = top
     return true
+  }
+
+  private fun clampLabelX(x: Float): Float {
+    val windowWidth = rootView.width
+    if (windowWidth <= 0 || scaleX <= 0f) return x
+    getLocationInWindow(location)
+    val insets = ViewCompat.getRootWindowInsets(this)
+      ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+    val margin = px(params.edgePadding)
+    val min = ((insets?.left ?: 0) + margin - location[0]) / scaleX
+    val max = (windowWidth - (insets?.right ?: 0) - margin - location[0]) / scaleX - hoverLabelView.measuredWidth
+    return if (max < min) (min + max) / 2f else x.coerceIn(min, max)
   }
 
   private fun targetAt(viewportX: Float, viewportY: Float): ReactionButton? {
@@ -548,15 +607,24 @@ class ReactionPopupLayout(
       shape = GradientDrawable.RECTANGLE
       cornerRadius = dp(params.style.itemBorderRadius).toFloat()
       setColor(color)
-      setStroke(dp(params.style.itemBorderWidth), params.style.itemBorderColor)
+      setStroke(strokePx(params.style.itemBorderWidth), params.style.itemBorderColor)
     }
 
   companion object {
     private const val MAX_ANIMATED_TARGETS = 16
     private const val MAX_ITEM_STAGGER_DELAY_MS = 180L
-    private const val AUTO_SCROLL_FRAME_MS = 16L
-    private const val AUTO_SCROLL_MAX_SPEED_DP = 7f
+    private const val MIN_POP_DURATION_MS = 180L
+    private const val POP_RISE_FRACTION = 0.68f
+    private const val AUTO_SCROLL_MAX_SPEED_DP_PER_S = 960f
+    private const val AUTO_SCROLL_NOMINAL_FRAME_S = 1f / 60f
+    private const val AUTO_SCROLL_MAX_FRAME_S = 0.05f
   }
+}
+
+// The tray places this label itself, so a text change needs no layout pass up to the host.
+@SuppressLint("AppCompatCustomView")
+private class HoverLabelView(context: Context) : TextView(context) {
+  override fun requestLayout() = forceLayout()
 }
 
 // Match the tray's platform TextView glyph metrics without AppCompat's EmojiCompat substitutions.
