@@ -12,7 +12,13 @@ private enum ReactionPopupAnchorRegistry {
 
   static func anchorView(for id: String) -> ReactionPopupAnchorView? {
     prune(id)
-    return anchorsById[id]?.last?.view
+    let views = anchorsById[id]?.compactMap(\.view) ?? []
+    // Prefer the newest copy that can be shown, so a hidden duplicate is skipped.
+    let shown = views.last { view in
+      guard let window = view.window, !window.isHidden else { return false }
+      return view.measurableFrame(in: window) != nil
+    }
+    return shown ?? views.last
   }
 
   static func register(_ view: ReactionPopupAnchorView, for id: String) {
@@ -136,23 +142,26 @@ class ReactionPopupAnchorView: ExpoView {
     ReactionPopupAnchorRegistry.anchorView(for: anchorId)
   }
 
-  func measurableFrame(in window: UIWindow) -> CGRect? {
+  // Alpha is only checked when opening; an open popup ignores fades.
+  func measurableFrame(in window: UIWindow, checkingAlpha: Bool = true) -> CGRect? {
     guard self.window === window, superview != nil else { return nil }
     var clip = window.bounds
     var ancestor = superview
     while let view = ancestor {
-      guard !view.isHidden, view.alpha > 0.01 else { return nil }
+      guard !view.isHidden, !checkingAlpha || view.alpha > 0.01 else { return nil }
       if view.clipsToBounds {
         clip = clip.intersection(view.convert(view.bounds, to: window))
         if clip.isEmpty { return nil }
       }
       ancestor = view.superview
     }
-    return visibleFrame(of: self, in: window, clippedTo: clip)
+    return visibleFrame(of: self, in: window, clippedTo: clip, checkingAlpha: checkingAlpha)
   }
 
-  private func visibleFrame(of view: UIView, in window: UIWindow, clippedTo clip: CGRect) -> CGRect? {
-    guard !view.isHidden, view.alpha > 0.01 else { return nil }
+  private func visibleFrame(
+    of view: UIView, in window: UIWindow, clippedTo clip: CGRect, checkingAlpha: Bool
+  ) -> CGRect? {
+    guard !view.isHidden, !checkingAlpha || view.alpha > 0.01 else { return nil }
     let frame = view.convert(view.bounds, to: window)
     if !frame.isEmpty, frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite {
       let visible = frame.intersection(clip)
@@ -163,7 +172,7 @@ class ReactionPopupAnchorView: ExpoView {
     guard !view.clipsToBounds else { return nil }
     var union = CGRect.null
     for child in view.subviews {
-      if let visible = visibleFrame(of: child, in: window, clippedTo: clip) {
+      if let visible = visibleFrame(of: child, in: window, clippedTo: clip, checkingAlpha: checkingAlpha) {
         union = union.union(visible)
       }
     }

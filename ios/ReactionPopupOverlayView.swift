@@ -194,7 +194,7 @@ final class ReactionPopupOverlayView: UIView {
   private func updateGeometry() -> Bool {
     guard let window, !window.isHidden,
           let anchor, anchor.anchorId == params.anchorId,
-          let anchorFrame = anchor.measurableFrame(in: window),
+          let anchorFrame = anchor.measurableFrame(in: window, checkingAlpha: false),
           let area = Self.availableBounds(in: window, params: params) else { return false }
     let frame = resolvedTrayFrame(anchorFrame: anchorFrame, area: area)
     let center = convert(CGPoint(x: frame.midX, y: frame.midY), from: window)
