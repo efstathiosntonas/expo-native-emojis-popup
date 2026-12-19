@@ -1,0 +1,202 @@
+version: 3
+requires:
+  platform: android
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: dual-mode-trigger
+  # A stationary hold must work without any intervening MOVE events.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.39
+          y: 0.785
+        - type: Up
+          x: 0.39
+          y: 0.785
+          delayMs: 850
+  - tap:
+      text: Wow
+  - assert:
+      visible:
+        text: 😮  Wow (drag)
+  - tap:
+      id: dual-mode-trigger
+  - tap:
+      text: Like
+  - assert:
+      visible:
+        text: 👍  Like (tap)
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.39
+          y: 0.785
+        - type: Move
+          x: 0.39
+          y: 0.78
+          delayMs: 760
+        - type: Move
+          x: 0.35
+          y: 0.75
+          delayMs: 50
+        - type: Move
+          x: 0.28
+          y: 0.72
+          delayMs: 50
+        - type: Move
+          x: 0.25
+          y: 0.705
+          delayMs: 50
+        - type: Up
+          x: 0.25
+          y: 0.705
+          delayMs: 240
+  - assert:
+      visible:
+        text: ❤️  Love (drag)
+  - tap:
+      id: dual-mode-trigger
+  - tap:
+      text: More reactions
+  - assert:
+      visible:
+        text: Plus tapped (tap)
+  - tap:
+      id: dual-mode-trigger
+  - tool: button
+    args:
+      button: back
+  - assert:
+      hidden:
+        text: Dismiss reactions
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.39
+          y: 0.785
+        - type: Up
+          x: 0.39
+          y: 0.785
+          delayMs: 850
+  - tap:
+      x: 0.1
+      y: 0.24
+  - assert:
+      hidden:
+        text: Dismiss reactions
+  - tap:
+      id: theme-toggle
+  - tap:
+      id: overflow-scroll-trigger
+  - await:
+      visible:
+        text: Like
+  - scroll-to:
+      target:
+        text: Star Struck
+      direction: right
+      from: { x: 0.835, y: 0.345 }
+  - tap:
+      text: Star Struck
+  - assert:
+      visible:
+        text: 🤩  Star Struck (tap)
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.41
+          y: 0.427
+        - type: Move
+          x: 0.41
+          y: 0.426
+          delayMs: 650
+        - type: Move
+          x: 0.65
+          y: 0.38
+          delayMs: 70
+        - type: Move
+          x: 0.921
+          y: 0.345
+          delayMs: 90
+        - type: Move
+          x: 0.921
+          y: 0.345
+          delayMs: 2800
+        - type: Move
+          x: 0.739
+          y: 0.345
+          delayMs: 120
+        - type: Up
+          x: 0.739
+          y: 0.345
+          delayMs: 180
+  - assert:
+      visible:
+        text: 🤩  Star Struck (drag)
+  - scroll-to:
+      target:
+        id: facebook-trigger
+      direction: down
+  - tap:
+      id: facebook-trigger
+  - assert:
+      hidden:
+        text: Dismiss reactions
+  - long-press:
+      on: { id: facebook-trigger }
+      duration: 850
+  - tap:
+      text: Haha
+  - assert:
+      visible:
+        text: 😂  Haha
+  - scroll-to:
+      target:
+        id: dark-trigger
+      direction: down
+  - tap:
+      id: dark-trigger
+  - tap:
+      text: Sad
+  - assert:
+      visible:
+        text: 😢  Sad
+  - scroll-to:
+      target:
+        id: colorful-trigger
+      direction: down
+  - tap:
+      id: colorful-trigger
+  - tap:
+      text: Add custom reaction
+  - assert:
+      visible:
+        text: Plus tapped
+  - scroll-to:
+      target:
+        id: centered-trigger
+      direction: down
+  - tap:
+      id: centered-trigger
+  - tap:
+      text: Angry
+  - assert:
+      visible:
+        text: 😡  Angry
+  - tap:
+      id: centered-trigger
+  - tool: button
+    args:
+      button: back
+  - assert:
+      hidden:
+        text: Dismiss reactions
+  - assert:
+      visible:
+        text: 😡  Angry
