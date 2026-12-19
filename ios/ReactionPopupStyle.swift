@@ -22,11 +22,6 @@ enum ReactionPopupPlacement: String {
   case auto
 }
 
-enum ReactionPopupResolvedPlacement {
-  case above
-  case below
-}
-
 struct ReactionPopupItemPayload {
   let id: String
   let emoji: String
@@ -36,6 +31,7 @@ struct ReactionPopupItemPayload {
     id = try ReactionPopupParser.requiredString(dictionary["id"], key: "items[].id")
     emoji = try ReactionPopupParser.requiredString(dictionary["emoji"], key: "items[].emoji")
     emojiName = try ReactionPopupParser.requiredString(dictionary["emoji_name"], key: "items[].emoji_name")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 }
 
@@ -126,7 +122,7 @@ struct ReactionPopupStyle {
       dictionary?["emojiPopScale"],
       key: "style.emojiPopScale"
     ) ?? 1.12
-    gap = try ReactionPopupParser.cgFloat(
+    gap = try ReactionPopupParser.nonnegative(
       dictionary?["gap"],
       key: "style.gap"
     ) ?? 10
@@ -158,11 +154,14 @@ struct ReactionPopupStyle {
       dictionary?["itemSize"],
       key: "style.itemSize"
     ) ?? (emojiFontSize + 16)
-    paddingHorizontal = try ReactionPopupParser.cgFloat(
+    guard itemSize > 0 else {
+      throw EmojisPopupError(.invalidParams, description: "style.itemSize must be positive")
+    }
+    paddingHorizontal = try ReactionPopupParser.nonnegative(
       dictionary?["paddingHorizontal"],
       key: "style.paddingHorizontal"
     ) ?? 12
-    paddingVertical = try ReactionPopupParser.cgFloat(
+    paddingVertical = try ReactionPopupParser.nonnegative(
       dictionary?["paddingVertical"],
       key: "style.paddingVertical"
     ) ?? 10
@@ -249,12 +248,14 @@ struct ReactionPopupAnimation {
       dictionary?["emojiPopScale"],
       key: "animation.emojiPopScale"
     ) ?? style.emojiPopScale
-    itemStagger = TimeInterval(
-      (try ReactionPopupParser.cgFloat(dictionary?["itemStaggerMs"], key: "animation.itemStaggerMs") ?? 18) / 1000
-    )
-    openDuration = TimeInterval(
-      (try ReactionPopupParser.cgFloat(dictionary?["openDurationMs"], key: "animation.openDurationMs") ?? 180) / 1000
-    )
+    itemStagger = try ReactionPopupParser.duration(
+      dictionary?["itemStaggerMs"],
+      key: "animation.itemStaggerMs"
+    ) ?? 0.018
+    openDuration = try ReactionPopupParser.duration(
+      dictionary?["openDurationMs"],
+      key: "animation.openDurationMs"
+    ) ?? 0.18
     trayInitialScale = try ReactionPopupParser.cgFloat(
       dictionary?["trayInitialScale"],
       key: "animation.trayInitialScale"
@@ -291,7 +292,11 @@ struct ReactionPopupShowParams {
     }
 
     items = try rawItems.map(ReactionPopupItemPayload.init(dictionary:))
-    selectedId = try ReactionPopupParser.optionalString(dictionary["selectedId"], key: "selectedId")
+    if let value = ReactionPopupParser.nonNull(dictionary["selectedId"]) {
+      selectedId = try ReactionPopupParser.requiredString(value, key: "selectedId")
+    } else {
+      selectedId = nil
+    }
     centerOnScreen = try ReactionPopupParser.bool(
       dictionary["centerOnScreen"],
       key: "centerOnScreen"
@@ -304,15 +309,13 @@ struct ReactionPopupShowParams {
       dictionary["dismissOnDragOut"],
       key: "dismissOnDragOut"
     ) ?? false
-    edgePadding = max(
-      0,
-      try ReactionPopupParser.cgFloat(dictionary["edgePadding"], key: "edgePadding") ?? 12
-    )
+    edgePadding = try ReactionPopupParser.nonnegative(dictionary["edgePadding"], key: "edgePadding") ?? 12
     plusEnabled = try ReactionPopupParser.bool(dictionary["plusEnabled"], key: "plusEnabled") ?? false
-    plusAccessibilityLabel = try ReactionPopupParser.optionalString(
+    let plusLabel = try ReactionPopupParser.optionalString(
       dictionary["plusAccessibilityLabel"],
       key: "plusAccessibilityLabel"
-    ) ?? "More reactions"
+    )?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    plusAccessibilityLabel = plusLabel.isEmpty ? "More reactions" : plusLabel
 
     let preferredPlacementString = try ReactionPopupParser.optionalString(
       dictionary["preferredPlacement"],
@@ -348,8 +351,16 @@ struct ReactionPopupShowParams {
 }
 
 private enum ReactionPopupParser {
+  static func nonNull(_ value: Any?) -> Any? {
+    // Expo view props can carry Optional<Any>.none boxed as Any. Bridging it
+    // to Objective-C yields the same NSNull as a JS null in the imperative API.
+    guard let value, !(value as AnyObject is NSNull) else { return nil }
+    return value
+  }
+
   static func requiredString(_ value: Any?, key: String) throws -> String {
-    guard let string = try optionalString(value, key: key) else {
+    guard let string = try optionalString(value, key: key),
+          !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw EmojisPopupError(
         .invalidParams,
         description: "\(key) must be a non-empty string"
@@ -359,65 +370,52 @@ private enum ReactionPopupParser {
   }
 
   static func optionalString(_ value: Any?, key: String) throws -> String? {
-    guard let value, let string = value as? String else {
-      return nil
+    guard let value = nonNull(value) else { return nil }
+    guard let string = value as? String else {
+      throw EmojisPopupError(.invalidParams, description: "\(key) must be a string")
     }
-    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? nil : trimmed
+    return string
   }
 
   static func bool(_ value: Any?, key: String) throws -> Bool? {
-    guard let value, !(value is NSNull) else {
-      return nil
+    guard let value = nonNull(value) else { return nil }
+    // Foundation also bridges numeric zero and one to Bool.
+    guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
+      throw EmojisPopupError(.invalidParams, description: "\(key) must be a boolean")
     }
-    if let bool = value as? Bool {
-      return bool
-    }
-    if let number = value as? NSNumber {
-      return number.boolValue
-    }
-    throw EmojisPopupError(
-      .invalidParams,
-      description: "\(key) must be a boolean"
-    )
+    return number.boolValue
   }
 
   static func cgFloat(_ value: Any?, key: String) throws -> CGFloat? {
-    guard let value, !(value is NSNull) else {
-      return nil
-    }
+    guard let value = nonNull(value) else { return nil }
 
-    let number: Double?
-    if let value = value as? CGFloat {
-      number = Double(value)
-    } else if let value = value as? Double {
-      number = value
-    } else if let value = value as? Float {
-      number = Double(value)
-    } else if let value = value as? Int {
-      number = Double(value)
-    } else if let value = value as? NSNumber {
-      number = value.doubleValue
-    } else {
-      number = nil
-    }
-
-    guard let number, number.isFinite else {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+          number.floatValue.isFinite else {
       throw EmojisPopupError(
         .invalidParams,
         description: "\(key) must be a finite number"
       )
     }
-    return CGFloat(number)
+    return CGFloat(number.doubleValue)
+  }
+
+  static func nonnegative(_ value: Any?, key: String) throws -> CGFloat? {
+    guard let number = try cgFloat(value, key: key) else { return nil }
+    guard number >= 0 else {
+      throw EmojisPopupError(.invalidParams, description: "\(key) must be nonnegative")
+    }
+    return number
+  }
+
+  static func duration(_ value: Any?, key: String) throws -> TimeInterval? {
+    guard let milliseconds = try nonnegative(value, key: key) else { return nil }
+    guard milliseconds <= CGFloat(Int32.max) else {
+      throw EmojisPopupError(.invalidParams, description: "\(key) must be at most \(Int32.max)")
+    }
+    return TimeInterval(milliseconds) / 1000
   }
 
   static func dictionaryArray(_ value: Any?, key: String) throws -> [[String: Any]] {
-    guard let value else {
-      throw EmojisPopupError(
-        .invalidParams,
-        description: "\(key) must be an array of objects"
-      )
-    }
     guard let array = value as? [[String: Any]] else {
       throw EmojisPopupError(
         .invalidParams,
@@ -428,9 +426,7 @@ private enum ReactionPopupParser {
   }
 
   static func optionalDictionary(_ value: Any?, key: String) throws -> [String: Any]? {
-    guard let value, !(value is NSNull) else {
-      return nil
-    }
+    guard let value = nonNull(value) else { return nil }
     guard let dictionary = value as? [String: Any] else {
       throw EmojisPopupError(
         .invalidParams,
@@ -441,9 +437,7 @@ private enum ReactionPopupParser {
   }
 
   static func color(_ value: Any?, key: String) throws -> UIColor? {
-    guard let value, !(value is NSNull) else {
-      return nil
-    }
+    guard let value = nonNull(value) else { return nil }
     guard let hex = value as? String, let color = UIColor(emojisPopupHexString: hex) else {
       throw EmojisPopupError(
         .invalidParams,
@@ -456,9 +450,10 @@ private enum ReactionPopupParser {
 
 private extension UIColor {
   convenience init?(emojisPopupHexString: String) {
-    let sanitized = emojisPopupHexString
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-      .replacingOccurrences(of: "#", with: "")
+    var sanitized = emojisPopupHexString.trimmingCharacters(in: .whitespacesAndNewlines)
+    if sanitized.hasPrefix("#") {
+      sanitized.removeFirst()
+    }
 
     let expanded: String
     switch sanitized.count {
@@ -474,8 +469,7 @@ private extension UIColor {
       return nil
     }
 
-    var rgbaValue: UInt64 = 0
-    guard Scanner(string: expanded).scanHexInt64(&rgbaValue) else {
+    guard expanded.allSatisfy(\.isHexDigit), let rgbaValue = UInt64(expanded, radix: 16) else {
       return nil
     }
 
