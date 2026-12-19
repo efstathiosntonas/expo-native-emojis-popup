@@ -3,18 +3,25 @@ package expo.modules.nativeemojispopup
 import android.app.Dialog
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.uimanager.RootView
 import com.facebook.react.uimanager.ThemedReactContext
 import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.viewevent.ViewEvent
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +32,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.MockedConstruction
 import org.mockito.Mockito
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -45,11 +53,21 @@ class ReactionPopupPresenterTest {
   )
   private val params = ReactionPopupShowParams.fromMap(config)
   private val results = mutableListOf<ReactionAction?>()
+  private val events = mutableListOf<String>()
+  private lateinit var eventSink: MockedConstruction<ViewEvent<*>>
   private lateinit var anchor: EmojisPopupWrapper
 
   @Before
-  @Suppress("DEPRECATION")
+  @Suppress("DEPRECATION", "UNCHECKED_CAST")
   fun setUp() {
+    // Expo's delegate creates a ViewEvent per emission. Observe invoke, before the JS bridge.
+    eventSink = Mockito.mockConstruction(ViewEvent::class.java) { event, context ->
+      val name = context.arguments().first() as String
+      Mockito.doAnswer {
+        events.add(name)
+        Unit
+      }.`when`(event as ViewEvent<Map<String, Any>>).invoke(Mockito.anyMap())
+    }
     val app = Mockito.mock(AppContext::class.java)
     Mockito.`when`(app.currentActivity).thenReturn(activity)
     val react = Mockito.mock(ReactApplicationContext::class.java)
@@ -65,8 +83,12 @@ class ReactionPopupPresenterTest {
 
   @After
   fun tearDown() {
-    controller.pause().stop().destroy()
-    idle()
+    try {
+      controller.pause().stop().destroy()
+      idle()
+    } finally {
+      eventSink.close()
+    }
   }
 
   private fun idle(ms: Long = 500) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
@@ -81,8 +103,8 @@ class ReactionPopupPresenterTest {
     CoroutineScope(Dispatchers.Main.immediate).async { presenter.show({ activity }, options) }
       .also { idle() }
 
-  private fun touch(target: View, action: Int, down: Long) {
-    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 10f, 10f, 0)
+  private fun touch(target: View, action: Int, down: Long, time: Long = SystemClock.uptimeMillis()) {
+    val event = MotionEvent.obtain(down, time, action, 10f, 10f, 0)
     try {
       assertTrue(target.dispatchTouchEvent(event))
     } finally {
@@ -90,16 +112,18 @@ class ReactionPopupPresenterTest {
     }
   }
 
-  @Test fun stationaryPressConvertsToTapAndCancelsTheChild() {
-    val actions = mutableListOf<Int>()
-    val nativeGesture = mutableListOf<Int>()
+  private fun mountUnderReact(
+    onStart: (MotionEvent) -> Unit,
+    onEnd: (MotionEvent) -> Unit,
+    onChild: (MotionEvent) -> Unit,
+  ): FrameLayout {
     val reactRoot = object : FrameLayout(activity), RootView {
       override fun onChildStartedNativeGesture(childView: View?, ev: MotionEvent) {
-        nativeGesture.add(ev.actionMasked)
+        onStart(ev)
       }
 
       override fun onChildEndedNativeGesture(childView: View, ev: MotionEvent) {
-        nativeGesture.add(ev.actionMasked)
+        onEnd(ev)
       }
 
       override fun handleException(t: Throwable) = throw t
@@ -109,11 +133,22 @@ class ReactionPopupPresenterTest {
     activity.setContentView(reactRoot)
     anchor.addView(View(activity).apply {
       setOnTouchListener { _, event ->
-        actions.add(event.actionMasked)
+        onChild(event)
         true
       }
     }, 100, 60)
     idle()
+    return reactRoot
+  }
+
+  @Test fun stationaryPressConvertsToTapAndCancelsTheChild() {
+    val actions = mutableListOf<Int>()
+    val nativeGesture = mutableListOf<Int>()
+    mountUnderReact(
+      { nativeGesture.add(it.actionMasked) },
+      { nativeGesture.add(it.actionMasked) },
+      { actions.add(it.actionMasked) },
+    )
     val down = SystemClock.uptimeMillis()
     touch(anchor, MotionEvent.ACTION_DOWN, down)
     idle()
@@ -125,6 +160,7 @@ class ReactionPopupPresenterTest {
     assertTrue(overlay.getChildAt(0).performClick())
     idle()
     assertTrue(overlays().isEmpty())
+    assertEquals(listOf("onDragDismiss"), events)
   }
 
   @Test fun wrapperOwnsDeclinedTouchesAndRevokingDragOptionsRemovesTheOverlay() {
@@ -135,11 +171,13 @@ class ReactionPopupPresenterTest {
     anchor.updateDragParams(null)
     idle()
     assertTrue(overlays().isEmpty())
+    assertEquals(listOf("onDragDismiss"), events)
     val tap = SystemClock.uptimeMillis()
     touch(anchor, MotionEvent.ACTION_DOWN, tap)
     touch(anchor, MotionEvent.ACTION_UP, tap)
     idle()
     assertTrue(overlays().isEmpty())
+    assertEquals(listOf("onDragDismiss", "onTap"), events)
   }
 
   @Test fun aCancelledPressCannotStartADelayedDrag() {
@@ -148,6 +186,233 @@ class ReactionPopupPresenterTest {
     touch(anchor, MotionEvent.ACTION_CANCEL, down)
     idle()
     assertTrue(overlays().isEmpty())
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun earlyDismissalDrainsTheCancelledTouchUntilRelease() {
+    val order = mutableListOf<String>()
+    mountUnderReact(
+      { order.add("start") },
+      { order.add("end ${it.actionMasked}") },
+      { order.add("child ${it.actionMasked}") },
+    )
+    val down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    idle()
+    activity.onBackPressedDispatcher.onBackPressed()
+    idle()
+    assertTrue(overlays().isEmpty())
+    assertEquals(listOf("onDragDismiss"), events)
+    val claimed = listOf("child ${MotionEvent.ACTION_DOWN}", "start", "child ${MotionEvent.ACTION_CANCEL}")
+    assertEquals(claimed, order)
+    touch(anchor, MotionEvent.ACTION_MOVE, down)
+    touch(anchor, MotionEvent.ACTION_UP, down)
+    assertEquals(claimed + "end ${MotionEvent.ACTION_UP}", order)
+    assertEquals(listOf("onDragDismiss"), events)
+  }
+
+  @Test fun replacementSurvivesOldTouchAndDetachBalancesAnInterruptedGesture() {
+    val endings = mutableListOf<Int>()
+    val reactRoot = mountUnderReact({}, { endings.add(it.actionMasked) }, {})
+    val down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    idle()
+    val replacement = show()
+    assertTrue(endings.isEmpty())
+    touch(anchor, MotionEvent.ACTION_CANCEL, down)
+    assertEquals(listOf(MotionEvent.ACTION_CANCEL), endings)
+    assertFalse(replacement.isCompleted)
+    touch(anchor, MotionEvent.ACTION_DOWN, SystemClock.uptimeMillis())
+    idle()
+    assertTrue(replacement.isCompleted)
+    anchor.gestureMode = "none"
+    assertEquals(1, endings.size)
+    reactRoot.removeView(anchor)
+    assertEquals(listOf(MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_CANCEL), endings)
+  }
+
+  @Test fun secondPointerDismissesOnceButOnlyTheFinalUpEndsTheNativeGesture() {
+    val endings = mutableListOf<Int>()
+    val actions = mutableListOf<Int>()
+    mountUnderReact({}, { endings.add(it.actionMasked) }, { actions.add(it.actionMasked) })
+    val down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    idle()
+    for (action in listOf(MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP)) {
+      val event = MotionEvent.obtain(
+        down, SystemClock.uptimeMillis(), action or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2,
+        Array(2) { index -> MotionEvent.PointerProperties().apply {
+          id = index
+          toolType = MotionEvent.TOOL_TYPE_FINGER
+        } },
+        Array(2) { index -> MotionEvent.PointerCoords().apply { x = 10f + index * 20f; y = 10f } },
+        0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+      )
+      try {
+        assertTrue(anchor.dispatchTouchEvent(event))
+      } finally {
+        event.recycle()
+      }
+      assertTrue(endings.isEmpty())
+      assertEquals(listOf("onDragDismiss"), events)
+    }
+    touch(anchor, MotionEvent.ACTION_UP, down)
+    idle()
+    assertTrue(overlays().isEmpty())
+    assertEquals(listOf(MotionEvent.ACTION_UP), endings)
+    assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), actions)
+    assertEquals(listOf("onDragDismiss"), events)
+  }
+
+  @Test fun newDownRetiresInterruptedGestureAndAllowsNextTap() {
+    val endings = mutableListOf<Int>()
+    mountUnderReact({}, { endings.add(it.actionMasked) }, {})
+    touch(anchor, MotionEvent.ACTION_DOWN, SystemClock.uptimeMillis())
+    idle()
+    anchor.updateDragParams(null)
+    idle()
+    assertTrue(endings.isEmpty())
+    val next = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, next)
+    assertEquals(listOf(MotionEvent.ACTION_CANCEL), endings)
+    touch(anchor, MotionEvent.ACTION_UP, next)
+    assertEquals(listOf("onDragDismiss", "onTap"), events)
+  }
+
+  @Test fun reactCancellationUsesCurrentTimeAndRootCoordinatesWhileChildStaysLocal() {
+    val origin = IntArray(2)
+    var started = false
+    var childCancelled = false
+    var down = 0L
+    val reactRoot = mountUnderReact({ event ->
+      started = true
+      assertEquals(MotionEvent.ACTION_CANCEL, event.actionMasked)
+      assertEquals(down, event.downTime)
+      assertEquals(SystemClock.uptimeMillis(), event.eventTime)
+      assertEquals(7, event.getPointerId(0))
+      assertEquals(45f, event.x, 0f)
+      assertEquals(92f, event.y, 0f)
+      assertEquals(origin[0] + 45f, event.rawX, 0f)
+      assertEquals(origin[1] + 92f, event.rawY, 0f)
+    }, {}, { event ->
+      if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+        childCancelled = true
+        assertTrue(started)
+        assertEquals(6f, event.x, 0f)
+        assertEquals(9f, event.y, 0f)
+        assertEquals(7, event.getPointerId(0))
+      }
+    })
+    reactRoot.translationX = 16f
+    reactRoot.translationY = 22f
+    anchor.translationX = 35f
+    anchor.translationY = 80f
+    anchor.getChildAt(0).translationX = 4f
+    anchor.getChildAt(0).translationY = 3f
+    reactRoot.getLocationOnScreen(origin)
+    down = SystemClock.uptimeMillis()
+    val event = MotionEvent.obtain(
+      down, down, MotionEvent.ACTION_DOWN, 1,
+      arrayOf(MotionEvent.PointerProperties().apply { id = 7; toolType = MotionEvent.TOOL_TYPE_FINGER }),
+      arrayOf(MotionEvent.PointerCoords().apply { x = origin[0] + 45f; y = origin[1] + 92f }),
+      0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+    )
+    try {
+      event.setLocation(10f, 12f)
+      assertTrue(anchor.dispatchTouchEvent(event))
+    } finally {
+      event.recycle()
+    }
+    idle()
+    assertTrue(started && childCancelled)
+    touch(anchor, MotionEvent.ACTION_CANCEL, down)
+  }
+
+  @Test fun delayedDownUsesTheOriginalDeadline() {
+    val down = SystemClock.uptimeMillis() - 80
+    touch(anchor, MotionEvent.ACTION_DOWN, down, down)
+    idle(269)
+    assertTrue(overlays().isEmpty())
+    idle(1)
+    assertEquals(1, overlays().size)
+    touch(anchor, MotionEvent.ACTION_UP, down)
+    idle()
+    assertTrue(overlays().single().contentView.isEnabled)
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun queuedReleaseAtDeadlineCancelsChildWithoutReopeningTheFinishedReactGesture() {
+    val actions = mutableListOf<Int>()
+    mountUnderReact({ fail("React already received UP") }, { fail("Unexpected end") }, { actions.add(it.actionMasked) })
+    val down = SystemClock.uptimeMillis() - 350
+    touch(anchor, MotionEvent.ACTION_DOWN, down, down)
+    touch(anchor, MotionEvent.ACTION_UP, down)
+    idle()
+    assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), actions)
+    assertTrue(overlays().single().contentView.isEnabled)
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun failedHoldLeavesTheChildAloneAndCannotRetryAtRelease() {
+    val actions = mutableListOf<Int>()
+    mountUnderReact({ fail("Unexpected cancellation") }, { fail("Unexpected end") }, { actions.add(it.actionMasked) })
+    val down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    anchor.visibility = View.INVISIBLE
+    idle()
+    anchor.visibility = View.VISIBLE
+    touch(anchor, MotionEvent.ACTION_UP, down)
+    idle()
+    assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), actions)
+    assertTrue(overlays().isEmpty())
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun nestedHoldBelongsToTheInnerWrapperThroughRelease() {
+    val inner = EmojisPopupWrapper(anchor.context, anchor.appContext).apply {
+      anchorId = "inner"
+      gestureMode = "longPressDrag"
+      updateDragParams(config + ("anchorId" to anchorId))
+    }
+    anchor.addView(inner, 100, 60)
+    idle()
+    val down = SystemClock.uptimeMillis()
+    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    idle()
+    assertTrue(events.isEmpty())
+    val overlay = overlays().single()
+    touch(anchor, MotionEvent.ACTION_UP, down)
+    assertTrue(overlay.contentView.isEnabled)
+    anchor.anchorId = "rebound-outer"
+    assertSame(overlay, overlays().single())
+    inner.anchorId = "rebound-inner"
+    assertTrue(overlays().isEmpty())
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun rebindingDropsOldWrapperEventsWhetherDraggingOrConverted() {
+    for (converted in listOf(false, true)) {
+      anchor.anchorId = "row"
+      anchor.gestureMode = "longPressDrag"
+      anchor.updateDragParams(config)
+      val down = SystemClock.uptimeMillis()
+      touch(anchor, MotionEvent.ACTION_DOWN, down)
+      idle()
+      if (converted) touch(anchor, MotionEvent.ACTION_UP, down)
+      assertEquals(1, overlays().size)
+      if (converted) anchor.gestureProps.updateDragParams(null) else anchor.gestureProps.mode = "none"
+      anchor.anchorId = "next"
+      anchor.onViewDidUpdateProps()
+      if (!converted) touch(anchor, MotionEvent.ACTION_UP, down)
+      idle()
+      assertTrue(overlays().isEmpty())
+      assertTrue(events.isEmpty())
+    }
+    val pending = show(params.copy(anchorId = "next"))
+    anchor.anchorId = "third"
+    idle()
+    assertTrue(pending.isCompleted)
+    assertEquals(mapOf("type" to "dismiss"), runBlocking { pending.await() })
   }
 
   @Test fun changingValidOptionsDoesNotRetargetAnActiveTouch() {
@@ -219,6 +484,33 @@ class ReactionPopupPresenterTest {
     assertEquals(mapOf("type" to "select", "id" to "__plus__"), runBlocking { original.await() })
   }
 
+  @Test fun invisibleReplacementFailsBeforeReadingAnyTargets() {
+    val original = show()
+    val overlay = overlays().single()
+    val hidden = EmojisPopupWrapper(anchor.context, anchor.appContext).apply {
+      anchorId = "hidden"
+      visibility = View.INVISIBLE
+    }
+    val parent = anchor.parent as ViewGroup
+    parent.addView(hidden, 120, 80)
+    idle()
+    var reads = 0
+    val items = object : AbstractList<ReactionPopupItemPayload>() {
+      override val size = 10
+      override fun get(index: Int): ReactionPopupItemPayload {
+        reads++
+        return params.items.single()
+      }
+    }
+    val failed = show(params.copy(anchorId = "hidden", items = items))
+    assertTrue(failed.isCompleted)
+    val error = assertThrows(EmojisPopupException::class.java) { runBlocking { failed.await() } }
+    assertEquals("ANCHOR_NOT_MEASURABLE", error.code)
+    assertEquals(0, reads)
+    assertSame(overlay, overlays().single())
+    assertFalse(original.isCompleted)
+  }
+
   @Test fun removingAnOpenOverlaySettlesShow() {
     val pending = show()
     root.removeView(overlays().single())
@@ -254,6 +546,62 @@ class ReactionPopupPresenterTest {
     assertEquals(center, centered.top)
     assertEquals(root.width / 2f, centered.left + centered.width / 2f, 1f)
     assertEquals(root.height / 2f, centered.top + centered.height / 2f, 24f)
+  }
+
+  @Test fun stationaryHoverFollowsAHorizontalOffsetBeforeRelease() {
+    anchor.translationX = 120f
+    anchor.translationY = 280f
+    val options = params.copy(items = (1..3).map { params.items.single().copy(id = "$it", emojiName = "Item $it") })
+    val token = drag(options)
+    val tray = overlays().single().contentView
+    val label = tray.getChildAt(1) as TextView
+    val origin = IntArray(2)
+    tray.getLocationOnScreen(origin)
+    val x = origin[0] + tray.width / 2f
+    val y = origin[1] + tray.height / 2f
+    assertEquals(ReactionAction.Select("2"), presenter.updateDragPosition(token, x, y))
+    idle()
+    val left = tray.left
+    val stride = tray.dp(params.style.itemSize) + tray.dp(params.style.gap)
+    anchor.translationX += stride
+    idle()
+    assertEquals(left + stride, tray.left)
+    assertEquals(ReactionAction.Select("1"), tray.hoveredAction)
+    assertEquals("Item 1", label.text.toString())
+    presenter.endDrag(token)
+    assertEquals(listOf(ReactionAction.Select("1")), results)
+  }
+
+  @Test fun changedSafeAreaCanHideAndRestoreALabelWithoutMovingTheTray() {
+    anchor.translationY = 120f
+    val token = drag(params.copy(preferredPlacement = ReactionPopupPlacement.BELOW))
+    val overlay = overlays().single()
+    val positioner = checkNotNull(overlay.positioner)
+    val tray = overlay.contentView
+    val label = tray.getChildAt(1)
+    val origin = IntArray(2)
+    tray.getLocationOnScreen(origin)
+    val selected = presenter.updateDragPosition(token, origin[0] + tray.width / 2f, origin[1] + tray.height / 2f)
+    idle()
+    assertEquals(ReactionAction.Select("__plus__"), selected)
+    assertEquals(1f, label.alpha, 0f)
+    val oldTop = tray.top
+    tray.getLocationInWindow(origin)
+    val safeTop = origin[1] - tray.dp(params.edgePadding) - 1
+    val insets = WindowInsetsCompat.Builder()
+      .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, safeTop, 0, 0))
+      .build()
+    Mockito.mockStatic(ViewCompat::class.java, Mockito.CALLS_REAL_METHODS).use { compat ->
+      compat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }.thenReturn(insets)
+      compat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(tray) }.thenReturn(insets)
+      positioner.onPreDraw()
+      assertEquals(oldTop, tray.top)
+      assertEquals(selected, tray.hoveredAction)
+      assertEquals(0f, label.alpha, 0f)
+    }
+    positioner.onPreDraw()
+    assertEquals(oldTop, tray.top)
+    assertEquals(1f, label.alpha, 0f)
   }
 
   @Test fun dialogAnchorPresentsInItsOwnWindow() {
@@ -304,6 +652,40 @@ class ReactionPopupPresenterTest {
       assertEquals(0, modalBackCount)
       dialog.onBackPressedDispatcher.onBackPressed()
       assertEquals(1, modalBackCount)
+    } finally {
+      dialog.dismiss()
+    }
+  }
+
+  @Test fun modalEscapeHandlesOnlyTheActiveTrayAndLeavesANewerWindowCallbackInstalled() {
+    (anchor.parent as ViewGroup).removeView(anchor)
+    val dialog = ComponentDialog(activity)
+    val modalKeys = mutableListOf<Int>()
+    dialog.setOnKeyListener { _, key, _ -> modalKeys.add(key); true }
+    dialog.setContentView(anchor, ViewGroup.LayoutParams(220, 200))
+    dialog.show()
+    try {
+      idle()
+      val window = checkNotNull(dialog.window)
+      val original = window.callback
+      val first = show()
+      val delegate = checkNotNull(window.callback)
+      assertNotSame(original, delegate)
+      val outer = object : Window.Callback by delegate {}
+      window.callback = outer
+      outer.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A))
+      outer.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+      assertFalse(first.isCompleted)
+      outer.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+      idle()
+      assertTrue(first.isCompleted)
+      assertEquals(listOf(KeyEvent.KEYCODE_A), modalKeys)
+      assertSame(outer, window.callback)
+      // Check both possible retention paths directly, without relying on GC timing.
+      val references = delegate.javaClass.declaredFields.map { it.isAccessible = true; it.get(delegate) }
+      assertFalse(references.any { it is ReactionPopupOverlayView || it is OnBackPressedCallback })
+      outer.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+      assertEquals(listOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_ESCAPE), modalKeys)
     } finally {
       dialog.dismiss()
     }

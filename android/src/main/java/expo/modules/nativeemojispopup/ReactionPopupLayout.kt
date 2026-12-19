@@ -43,6 +43,7 @@ class ReactionPopupLayout(
     get() = hoveredTarget?.action
 
   private val targets = mutableListOf<ReactionButton>()
+  private val entranceTargets = mutableSetOf<ReactionButton>()
   private var hoveredTarget: ReactionButton? = null
   private val runningAnimations = mutableMapOf<ReactionButton, List<SpringAnimation>>()
   private val hoverLabelView: TextView
@@ -180,18 +181,19 @@ class ReactionPopupLayout(
         .start()
     }
 
-    targets.forEachIndexed { index, button ->
-      if (button === hoveredTarget || runningAnimations.containsKey(button)) return@forEachIndexed
-      if (!enabled || index >= MAX_ANIMATED_TARGETS) {
-        button.resetEntrance()
-        return@forEachIndexed
-      }
+    entranceTargets.forEach { it.resetEntrance() }
+    entranceTargets.clear()
+    if (!enabled) return
+    for (index in 0 until minOf(targets.size, MAX_ANIMATED_TARGETS)) {
+      val button = targets[index]
+      if (button === hoveredTarget || runningAnimations.containsKey(button)) continue
 
+      entranceTargets.add(button)
       button.alpha = 0f
       button.translationY = dp(8f).toFloat()
       button.scaleX = 0.88f
       button.scaleY = 0.88f
-      val delay = params.animation.itemStaggerMs.coerceAtMost(MAX_ITEM_STAGGER_DELAY_MS) * index
+      val delay = params.animation.itemStaggerMs * index
       button.animate()
         .alpha(1f)
         .translationY(0f)
@@ -225,7 +227,8 @@ class ReactionPopupLayout(
     stopAutoScroll()
     animate().cancel()
     hoverLabelView.animate().cancel()
-    targets.forEach { it.animate().cancel() }
+    entranceTargets.forEach { it.animate().cancel() }
+    entranceTargets.clear()
     runningAnimations.values.forEach { springs -> springs.forEach { it.cancel() } }
     runningAnimations.clear()
   }
@@ -343,7 +346,7 @@ class ReactionPopupLayout(
     return hoveredAction
   }
 
-  private fun refreshHover(recheckPosition: Boolean) {
+  internal fun refreshHover(recheckPosition: Boolean) {
     if (trackingDrag && recheckPosition) updateHover(lastDragRawX, lastDragRawY)
     updateHoverLabel(animated = false)
   }
@@ -415,7 +418,7 @@ class ReactionPopupLayout(
     if (target != null) {
       performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
       // Cancel this button's stagger and settle before the springs take ownership.
-      target.animate().cancel()
+      if (entranceTargets.remove(target)) target.animate().cancel()
       target.alpha = 1f
       animatePreview(target, active = true)
     }
@@ -556,6 +559,8 @@ class ReactionPopupLayout(
   }
 }
 
+// Match the tray's platform TextView glyph metrics without AppCompat's EmojiCompat substitutions.
+@SuppressLint("AppCompatCustomView")
 private class ReactionButton(context: Context, val action: ReactionAction) : TextView(context) {
   // Decline only pointer hits during the stagger. Keyboard and accessibility clicks still work.
   override fun dispatchTouchEvent(event: MotionEvent): Boolean =

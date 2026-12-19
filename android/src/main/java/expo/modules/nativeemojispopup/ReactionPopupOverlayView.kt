@@ -20,6 +20,26 @@ import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 
+private fun KeyEvent.isDismissKey() =
+  keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE
+
+// Another library may wrap the callback while the tray is open. Leave that chain
+// intact on dismissal, but release the only reference from this delegate to the tray.
+private class DialogKeyCallback(
+  private val original: Window.Callback,
+  private var overlay: ReactionPopupOverlayView?,
+) : Window.Callback by original {
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val target = overlay
+    return if (target != null && event.isDismissKey()) target.dispatchKeyEvent(event)
+    else original.dispatchKeyEvent(event)
+  }
+
+  fun detach() {
+    overlay = null
+  }
+}
+
 class ReactionPopupOverlayView(
   context: Context,
   private val params: ReactionPopupShowParams,
@@ -147,7 +167,7 @@ class ReactionPopupOverlayView(
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+    if (!event.isDismissKey()) return super.dispatchKeyEvent(event)
     if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onSystemDismiss?.invoke()
     return true
   }
@@ -162,21 +182,13 @@ class ReactionPopupOverlayView(
       }
       owner.onBackPressedDispatcher.addCallback(back)
 
-      // RN Modal consumes legacy Back in Dialog.onKey before child dispatch.
+      // RN Modal consumes Back and Escape in Dialog.onKey before child dispatch.
       val window = (owner as? ComponentDialog)?.window
       val original = window?.callback
-      val delegate = original?.let {
-        object : Window.Callback by it {
-          override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-            if (event.keyCode == KeyEvent.KEYCODE_BACK && back.isEnabled) {
-              this@ReactionPopupOverlayView.dispatchKeyEvent(event)
-            } else {
-              it.dispatchKeyEvent(event)
-            }
-        }
-      }
+      val delegate = original?.let { DialogKeyCallback(it, this) }
       if (delegate != null) window.callback = delegate
       return {
+        delegate?.detach()
         back.isEnabled = false
         back.remove()
         if (window != null && window.callback === delegate) window.callback = original

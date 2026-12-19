@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -35,7 +36,14 @@ object ReactionPopupPresenter {
   }
 
   private val mainHandler = Handler(Looper.getMainLooper())
-  private var active: Presentation? = null
+  // The host owns the overlay, whose disposal callback retains the presentation.
+  // The process-wide lookup must not keep an abandoned window alive.
+  private var activeReference: WeakReference<Presentation>? = null
+  private var active: Presentation?
+    get() = activeReference?.get()
+    set(value) {
+      activeReference = value?.let { WeakReference(it) }
+    }
 
   suspend fun show(
     activityProvider: () -> Activity?,
@@ -131,9 +139,10 @@ object ReactionPopupPresenter {
         "Emojis popup could not resolve the anchor's window.",
       )
 
+    val frame = anchor.requireVisibleFrame(host, params.anchorId)
     val content = ReactionPopupLayout(host.context, params)
     val overlay = ReactionPopupOverlayView(host.context, params, content)
-    overlay.positioner = ReactionPopupPositioner(host, anchor, params, overlay).also { it.update() }
+    overlay.positioner = ReactionPopupPositioner(host, anchor, params, overlay, frame)
     return Presentation(host, anchor, params, overlay, if (source != null) DragToken() else null)
   }
 

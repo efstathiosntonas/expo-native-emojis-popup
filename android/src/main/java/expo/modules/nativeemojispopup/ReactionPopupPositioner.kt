@@ -8,21 +8,43 @@ import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
+internal fun EmojisPopupWrapper.requireVisibleFrame(
+  host: ViewGroup,
+  expectedId: String,
+  frame: Rect = Rect(),
+): Rect {
+  if (!isAttachedToWindow || rootView !== host || anchorId != expectedId ||
+    !isShown || !getGlobalVisibleRect(frame) || frame.isEmpty
+  ) {
+    throw EmojisPopupException(
+      EmojisPopupErrorCode.ANCHOR_NOT_MEASURABLE,
+      "Emojis popup anchor could not be measured.",
+    )
+  }
+  return frame
+}
+
 /** Coordinates are relative to the anchor's window, including when hosted in a dialog. */
 internal class ReactionPopupPositioner(
   private val host: ViewGroup,
   private val anchor: EmojisPopupWrapper,
   private val params: ReactionPopupShowParams,
   private val overlay: ReactionPopupOverlayView,
+  private val frame: Rect,
 ) : ViewTreeObserver.OnPreDrawListener {
-  private val frame = Rect()
   private val bounds = Rect()
   private val lastFrame = Rect()
   private val lastBounds = Rect()
+  private var lastSafeTop = 0
+
+  init {
+    update()
+  }
 
   // Pre-draw also observes scrolling and translations without requiring a layout change.
   override fun onPreDraw(): Boolean {
     try {
+      anchor.requireVisibleFrame(host, params.anchorId, frame)
       update()
     } catch (_: EmojisPopupException) {
       overlay.dispose()
@@ -31,22 +53,16 @@ internal class ReactionPopupPositioner(
     return true
   }
 
-  fun update() {
-    if (!anchor.isAttachedToWindow || anchor.rootView !== host || anchor.anchorId != params.anchorId ||
-      !anchor.isShown || !anchor.getGlobalVisibleRect(frame) || frame.isEmpty
-    ) {
-      throw EmojisPopupException(
-        EmojisPopupErrorCode.ANCHOR_NOT_MEASURABLE,
-        "Emojis popup anchor could not be measured.",
-      )
-    }
-
+  private fun update() {
     val insets = ViewCompat.getRootWindowInsets(host)?.getInsets(
       WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
     )
+    val safeTop = insets?.top ?: 0
+    val safeTopChanged = safeTop != lastSafeTop
+    lastSafeTop = safeTop
     bounds.set(
       maxOf(host.paddingLeft, insets?.left ?: 0),
-      maxOf(host.paddingTop, insets?.top ?: 0),
+      maxOf(host.paddingTop, safeTop),
       host.width - maxOf(host.paddingRight, insets?.right ?: 0),
       host.height - maxOf(host.paddingBottom, insets?.bottom ?: 0),
     )
@@ -56,7 +72,7 @@ internal class ReactionPopupPositioner(
     // A MATCH_PARENT child of the decor starts inside the decor's padding.
     bounds.offset(-host.paddingLeft, -host.paddingTop)
     frame.offset(-host.paddingLeft, -host.paddingTop)
-    if (frame == lastFrame && bounds == lastBounds) return
+    if (frame == lastFrame && bounds == lastBounds && !safeTopChanged) return
 
     val content = overlay.contentView
     val size = content.preferredSize(bounds.width(), bounds.height()) ?: invalidSize()
@@ -80,8 +96,15 @@ internal class ReactionPopupPositioner(
       // Move without forcing another host layout. Keep the margins for the next resize.
       existing.leftMargin = left
       existing.topMargin = top
-      content.offsetLeftAndRight(left - content.left)
-      content.offsetTopAndBottom(top - content.top)
+      val dx = left - content.left
+      val dy = top - content.top
+      if (dx != 0 || dy != 0) {
+        content.offsetLeftAndRight(dx)
+        content.offsetTopAndBottom(dy)
+        content.refreshHover(recheckPosition = true)
+      } else if (safeTopChanged) {
+        content.refreshHover(recheckPosition = false)
+      }
     } else {
       content.layoutParams = FrameLayout.LayoutParams(size.width, size.height, TRAY_GRAVITY).apply {
         leftMargin = left

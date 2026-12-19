@@ -39,7 +39,7 @@ class ReactionPopupLayoutTest {
       "selectedId" to "__plus__",
       "plusEnabled" to true,
       "style" to mapOf("itemSize" to 46, "gap" to 2, "paddingHorizontal" to 8, "paddingVertical" to 10),
-      "animation" to mapOf("openDurationMs" to 0, "itemStaggerMs" to 180),
+      "animation" to mapOf("openDurationMs" to 0, "itemStaggerMs" to Int.MAX_VALUE),
     ),
   )
   private val tray = ReactionPopupLayout(controller.get(), params)
@@ -163,6 +163,25 @@ class ReactionPopupLayoutTest {
     assertTrue(button(1).z > button(0).z)
     advance(1200)
     assertEquals(button(0).z, button(1).z, 0f)
+  }
+
+  @Test fun entranceBoundsTheDelayAndSkipsAnimatorsBeyondTheCutoffEvenDuringCleanup() {
+    // Calling View.animate() to inspect these buttons would itself allocate the animator.
+    val animator = View::class.java.getDeclaredField("mAnimator").apply { isAccessible = true }
+    assertNull(animator.get(button(16)))
+    tray.animateIn()
+    assertEquals(0L, button(0).animate().startDelay)
+    assertEquals(180L, button(15).animate().startDelay)
+    assertNull(animator.get(button(16)))
+    scroll.scrollX = 16 * 48
+    assertEquals(ReactionAction.Select("17"), hover(23f))
+    assertTrue(button(16).z > button(17).z)
+    tray.cancelAnimations()
+    assertNull(animator.get(button(16)))
+    assertNull(animator.get(button(17)))
+    val scale = button(16).scaleX
+    advance(500)
+    assertEquals(scale, button(16).scaleX, 0f)
   }
 
   @Test fun transparentButtonsDeclineTouchButRemainAccessible() {
