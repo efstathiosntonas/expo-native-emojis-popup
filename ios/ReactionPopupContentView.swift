@@ -8,7 +8,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   }
 
   // Hover replaces the entire entrance, including any pending fade, on this button only.
-  private static let buttonAnimationKey = "reactionTransform"
+  private static let buttonAnimationKey = "reactionButton"
 
   private let params: ReactionPopupShowParams
   private let scrollClipView = UIView()
@@ -17,11 +17,14 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   var actionHandler: (Action) -> Void
   private var orderedButtons: [ReactionPopupActionButton] = []
   private var hoveredButton: ReactionPopupActionButton?
-  private(set) var hoveredItemId: String?
+  var hoveredItemId: String? { hoveredButton.flatMap { buttonIdMap[$0] } }
   private var buttonIdMap: [ReactionPopupActionButton: String] = [:]
   private var buttonNameMap: [ReactionPopupActionButton: String] = [:]
-  private var buttonHitRects: [CGRect] = []
   private let hoverLabel = ReactionPopupHoverLabel()
+
+  private var hoverOverhang: CGFloat {
+    params.style.hoverTranslationY + params.style.emojiFontSize * params.style.hoverScale / 2
+  }
 
   private let autoScrollMaxSpeed: CGFloat = 16
   private var autoScrollLink: CADisplayLink?
@@ -90,8 +93,6 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     scrollView.frame = bounds
 
     // Clip sides/bottom to the popup; keep the top open far enough for the lift.
-    let hoverOverhang = params.style.hoverTranslationY
-      + (params.style.emojiFontSize * params.style.hoverScale) / 2
     let maskRect = CGRect(
       x: 0,
       y: -hoverOverhang,
@@ -115,13 +116,9 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     var nextX = centeredOriginX + params.style.paddingHorizontal
     let y = params.style.paddingVertical
 
-    buttonHitRects = orderedButtons.map { button in
-      // Layout and hit testing use the resting rect even while the button is lifted.
-      let rect = CGRect(x: nextX, y: y, width: params.style.itemSize, height: params.style.itemSize)
-      button.bounds.size = rect.size
-      button.center = CGPoint(x: rect.midX, y: rect.midY)
+    for button in orderedButtons {
+      button.restingFrame = CGRect(x: nextX, y: y, width: params.style.itemSize, height: params.style.itemSize)
       nextX += params.style.itemSize + params.style.gap
-      return rect.insetBy(dx: -4, dy: -4)
     }
     positionHoverLabel()
 
@@ -132,6 +129,12 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    if autoScrollLink != nil, let point = lastHoverWindowPoint {
+      let previous = hoveredButton
+      _ = updateHover(at: point)
+      // Changing the hovered button already positions the new label.
+      guard previous === hoveredButton else { return }
+    }
     positionHoverLabel()
   }
 
@@ -176,9 +179,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
         CAMediaTimingFunction(name: .easeOut),
         CAMediaTimingFunction(name: .easeInEaseOut)
       ]
-      scale.beginTime = delay
       scale.duration = duration
-      scale.fillMode = .backwards
 
       let lift = CABasicAnimation(keyPath: "transform.translation.y")
       lift.fromValue = 8.0
@@ -188,9 +189,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       fade.fromValue = 0.0
       fade.toValue = 1.0
       for animation in [lift, fade] {
-        animation.beginTime = delay
         animation.duration = duration * 0.68
-        animation.fillMode = .backwards
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
       }
 
@@ -198,8 +197,13 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       // starts it at the commit in the layer's own clock. An absolute CACurrentMediaTime() start
       // lands in the past or the future when an ancestor layer's clock is shifted or the commit is
       // late: the emoji then skips its entrance, or holds at its start offset and rises late.
+      let animations: [CAAnimation] = [scale, lift, fade]
+      for animation in animations {
+        animation.beginTime = delay
+        animation.fillMode = .backwards
+      }
       let entrance = CAAnimationGroup()
-      entrance.animations = [scale, lift, fade]
+      entrance.animations = animations
       entrance.duration = delay + duration
 
       button.alpha = 1
@@ -220,15 +224,10 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
     let localPoint = scrollView.convert(windowPoint, from: window)
 
-    var hitButton: ReactionPopupActionButton?
-    for (index, rect) in buttonHitRects.enumerated() where index < orderedButtons.count {
-      if rect.contains(localPoint) {
-        hitButton = orderedButtons[index]
-        break
-      }
+    let hitButton = orderedButtons.first { button in
+      button.restingFrame.insetBy(dx: -4, dy: -4).contains(localPoint)
     }
-
-    if hitButton != nil {
+    if let hitButton {
       setHoveredButton(hitButton)
     } else {
       let selfPoint = convert(windowPoint, from: window)
@@ -318,10 +317,6 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     }
 
     scrollView.contentOffset.x = clampedX
-
-    if let point = lastHoverWindowPoint {
-      _ = updateHover(at: point)
-    }
   }
 
   private lazy var hoverHaptic: UISelectionFeedbackGenerator = {
@@ -337,7 +332,6 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
     let previous = hoveredButton
     hoveredButton = button
-    hoveredItemId = button.flatMap { buttonIdMap[$0] }
 
     if let previous {
       animateHover(previous, hovered: false)
@@ -380,7 +374,21 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     spring.stiffness = hovered ? 600 : 800
     spring.damping = hovered ? 28 : 40
     spring.duration = spring.settlingDuration
-    layer.add(spring, forKey: Self.buttonAnimationKey)
+    if hovered {
+      layer.add(spring, forKey: Self.buttonAnimationKey)
+      return
+    }
+
+    // Keep the shrinking button between its neighbors and the active hover.
+    // A new hover replaces both animations without a stale completion callback.
+    let depth = CABasicAnimation(keyPath: "zPosition")
+    depth.fromValue = 0.5
+    depth.toValue = 0.5
+    depth.duration = spring.duration
+    let returning = CAAnimationGroup()
+    returning.animations = [spring, depth]
+    returning.duration = spring.duration
+    layer.add(returning, forKey: Self.buttonAnimationKey)
   }
 
   private func positionHoverLabel() {
@@ -390,12 +398,14 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     }
 
     let buttonCenter = scrollView.convert(button.center, to: self)
-    let animatedCenterY = buttonCenter.y - params.style.hoverTranslationY
-    // Use emoji font size (not itemSize) for tighter label-to-glyph spacing
-    let scaledHalfGlyph = (params.style.emojiFontSize * params.style.hoverScale) / 2
-    let visualTop = animatedCenterY - scaledHalfGlyph
+    // Hide immediately at the edge instead of fading over unrelated content.
+    hoverLabel.isHidden = !bounds.contains(buttonCenter)
+    if hoverLabel.isHidden {
+      hoverLabel.alpha = 0
+      return
+    }
 
-    let labelCenterY = visualTop - 4 - hoverLabel.bounds.height / 2
+    let labelCenterY = buttonCenter.y - hoverOverhang - 4 - hoverLabel.bounds.height / 2
 
     // Hide the label if it would clip into the safe area (notch/status bar)
     if params.hideLabelsInSafeArea, let window = self.window {
@@ -525,6 +535,20 @@ private final class ReactionPopupHoverLabel: UIView {
 }
 
 private final class ReactionPopupActionButton: UIButton {
+  // UIView.frame is undefined during a nonidentity transform. Drag targets stay at rest.
+  var restingFrame: CGRect {
+    get {
+      let size = bounds.size
+      let midpoint = center
+      let origin = CGPoint(x: midpoint.x - size.width / 2, y: midpoint.y - size.height / 2)
+      return CGRect(origin: origin, size: size)
+    }
+    set {
+      bounds.size = newValue.size
+      center = CGPoint(x: newValue.midX, y: newValue.midY)
+    }
+  }
+
   private let normalBackgroundColor: UIColor
   private let pressedBackgroundColor: UIColor
   private let selectedBackgroundColor: UIColor
@@ -567,6 +591,12 @@ private final class ReactionPopupActionButton: UIButton {
     guard super.point(inside: point, with: event) else { return false }
     // Drag can reveal a pending item, but a tap needs a visible target.
     return (layer.presentation()?.opacity ?? layer.opacity) > 0.01
+  }
+
+  override func accessibilityActivate() -> Bool {
+    guard isEnabled, isUserInteractionEnabled, !isHidden, window != nil else { return false }
+    sendActions(for: .touchUpInside)
+    return true
   }
 
   override var isSelected: Bool {

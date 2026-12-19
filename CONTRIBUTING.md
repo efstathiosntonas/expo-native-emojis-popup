@@ -82,6 +82,16 @@ example/       Expo example app for development
 
 Both platforms use the Expo Modules API for bridging. The module name is `ExpoNativeEmojisPopup` and the view wrapper is `EmojisPopupWrapper`.
 
+### iOS reaction tray tests
+
+Run `bash scripts/test-ios.sh` with Xcode and an installed iPhone simulator.
+The script prefers a booted iPhone. Set `IOS_SIMULATOR_UDID` to choose a specific one.
+GitHub Actions runs the same command on pull requests and pushes to `main`.
+
+The test-only Swift package compiles the UIKit tray, overlay and style parser directly.
+It supplies a minimal Expo exception initializer under `Tests/Support` so the tests
+can run without prebuilding the example. Use the example for Expo bridge integration.
+
 ## Running the Example
 
 The example app is a full Expo SDK 55 project. It requires a native build (not Expo Go) since this is a native module:

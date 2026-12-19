@@ -24,10 +24,5 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES',
   }
 
-  s.source_files = "*.{h,m,mm,swift,hpp,cpp}"
-
-  s.test_spec 'Tests' do |tests|
-    tests.source_files = 'Tests/**/*.swift'
-    tests.requires_app_host = true
-  end
+  s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
 end
