@@ -29,7 +29,10 @@ final class ReactionPopupOverlayView: UIView {
     self.anchor = anchor
     self.onHostLost = onHostLost
     self.onEscape = onEscape
-    trayView = ReactionPopupContentView(params: params) { onAction($0) }
+    trayView = ReactionPopupContentView(
+      params: params,
+      layoutDirection: ReactionPopupContentView.layoutDirection(following: anchor)
+    ) { onAction($0) }
 
     super.init(frame: .zero)
 

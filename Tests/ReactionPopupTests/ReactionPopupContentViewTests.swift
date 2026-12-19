@@ -16,6 +16,7 @@ final class ReactionPopupContentViewTests: XCTestCase {
       selectedId: String? = nil,
       names: [Int: String] = [:],
       style: [String: Any] = [:],
+      layoutDirection: UIUserInterfaceLayoutDirection = .leftToRight,
       onAction: @escaping (ReactionPopupContentView.Action) -> Void = { _ in }
     ) throws {
       var dictionary: [String: Any] = [
@@ -30,7 +31,7 @@ final class ReactionPopupContentViewTests: XCTestCase {
       dictionary["selectedId"] = selectedId
       let params = try ReactionPopupShowParams(dictionary: dictionary)
       window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-      view = ReactionPopupContentView(params: params, actionHandler: onAction)
+      view = ReactionPopupContentView(params: params, layoutDirection: layoutDirection, actionHandler: onAction)
       view.frame = CGRect(x: 0, y: 200, width: width, height: 62)
       window.addSubview(view)
       view.layoutIfNeeded()
@@ -400,5 +401,49 @@ final class ReactionPopupContentViewTests: XCTestCase {
     XCTAssertEqual(label.bounds.width, 366, accuracy: 0.01)
     XCTAssertEqual(text.lineBreakMode, .byTruncatingTail)
     XCTAssertLessThanOrEqual(text.frame.maxX, label.bounds.width)
+  }
+
+
+  @MainActor
+  func testRightToLeftMirrorsRowHoverAndEdgeScrolling() throws {
+    let tray = try Tray(layoutDirection: .rightToLeft)
+    defer { tray.view.clearHover() }
+    let contentWidth = tray.scroll.contentSize.width
+    let maxOffset = contentWidth - tray.scroll.bounds.width
+    XCTAssertEqual(tray.scroll.contentOffset.x, maxOffset)
+    XCTAssertEqual(try tray.item(1).frame.maxX, contentWidth - 12)
+    XCTAssertEqual(try tray.item(2).frame.maxX, try tray.item(1).frame.minX)
+    XCTAssertEqual(try tray.plus().frame.minX, 12)
+
+    let first = try tray.item(1)
+    XCTAssertEqual(tray.hover(first), .select("1"))
+    XCTAssertEqual(tray.hover(at: CGPoint(x: first.frame.minX - 1, y: 31)), .select("2"))
+    let label = try tray.hoverLabel()
+    XCTAssertEqual(label.alpha, 1)
+
+    XCTAssertNil(tray.hover(at: CGPoint(x: tray.scroll.bounds.minX - 5, y: 31)))
+    tray.view.advanceAutoScroll(by: 1.0 / 60)
+    XCTAssertLessThan(tray.scroll.contentOffset.x, maxOffset)
+
+    tray.view.clearHover()
+    let fromEnd = maxOffset - tray.scroll.contentOffset.x
+    tray.view.bounds.size.width -= 40
+    tray.view.layoutIfNeeded()
+    let newMax = tray.scroll.contentSize.width - tray.scroll.bounds.width
+    XCTAssertEqual(tray.scroll.contentOffset.x, newMax - fromEnd, accuracy: 0.01)
+  }
+
+
+  @MainActor
+  func testLayoutDirectionFollowsTheNearestExplicitAncestor() {
+    let container = UIView()
+    let wrapper = UIView()
+    let anchor = UIView()
+    container.addSubview(wrapper)
+    wrapper.addSubview(anchor)
+    container.semanticContentAttribute = .forceRightToLeft
+    XCTAssertEqual(ReactionPopupContentView.layoutDirection(following: anchor), .rightToLeft)
+    wrapper.semanticContentAttribute = .forceLeftToRight
+    XCTAssertEqual(ReactionPopupContentView.layoutDirection(following: anchor), .leftToRight)
   }
 }

@@ -454,4 +454,19 @@ final class ReactionPopupPresenterTests: XCTestCase {
     XCTAssertEqual(next.trayView.center.x, f.anchor.center.x)
     XCTAssertEqual(next.trayView.frame.minY, f.anchor.frame.maxY + 8)
   }
+
+  @MainActor
+  func testRightToLeftAnchorMirrorsTheTray() throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    f.anchor.semanticContentAttribute = .forceRightToLeft
+    try f.presenter.show(params: f.params(overrides: ["items": items, "plusEnabled": true])) { _ in }
+    let tray = try f.overlay().trayView
+    let buttons = tray.subviews.flatMap(\.subviews).flatMap(\.subviews).compactMap { $0 as? UIButton }
+    let x = Dictionary(uniqueKeysWithValues: buttons.map { ($0.accessibilityIdentifier ?? "", $0.center.x) })
+    let ordered = ["emojis-popup-plus", "3", "2", "1"].compactMap { x[$0] }
+    XCTAssertEqual(ordered.count, 4)
+    XCTAssertEqual(ordered, ordered.sorted())
+  }
 }

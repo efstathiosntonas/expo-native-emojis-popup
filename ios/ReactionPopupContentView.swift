@@ -22,6 +22,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   private var hoveredButton: ReactionPopupActionButton?
   var hoveredAction: Action? { hoveredButton?.popupAction }
   private let hoverLabel: ReactionPopupHoverLabel
+  private let isRightToLeft: Bool
+  private lazy var buttonsLeftToRight = isRightToLeft ? Array(orderedButtons.reversed()) : orderedButtons
   private var laidOutSize: CGSize?
 
   private var hoverOverhang: CGFloat {
@@ -37,10 +39,12 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
   init(
     params: ReactionPopupShowParams,
+    layoutDirection: UIUserInterfaceLayoutDirection = .leftToRight,
     actionHandler: @escaping (Action) -> Void
   ) {
     self.params = params
     self.actionHandler = actionHandler
+    isRightToLeft = layoutDirection == .rightToLeft
     hoverLabel = ReactionPopupHoverLabel(style: params.style)
     super.init(frame: .zero)
 
@@ -87,10 +91,24 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     fatalError("init(coder:) has not been implemented")
   }
 
+  // The nearest explicit semanticContentAttribute wins, as React sets it on its own views.
+  static func layoutDirection(following view: UIView) -> UIUserInterfaceLayoutDirection {
+    var current: UIView? = view
+    while let candidate = current {
+      if candidate.semanticContentAttribute != .unspecified {
+        return candidate.effectiveUserInterfaceLayoutDirection
+      }
+      current = candidate.superview
+    }
+    return view.effectiveUserInterfaceLayoutDirection
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     guard bounds.size != laidOutSize else { return }
+    let isFirstLayout = laidOutSize == nil
     laidOutSize = bounds.size
+    let distanceFromEnd = max(0, scrollView.contentSize.width - scrollView.bounds.width - scrollView.contentOffset.x)
 
     scrollClipView.frame = bounds
     scrollView.frame = bounds
@@ -128,8 +146,14 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     let size = params.style.itemSize
 
     for button in orderedButtons {
-      button.restingFrame = CGRect(x: nextX, y: y, width: size, height: size)
+      let x = isRightToLeft ? contentWidth - nextX - size : nextX
+      button.restingFrame = CGRect(x: x, y: y, width: size, height: size)
       nextX += size + params.style.gap
+    }
+    if isRightToLeft {
+      // Keep the first items, at the right edge, in view across resizes.
+      let maxOffsetX = contentWidth - bounds.width
+      scrollView.contentOffset.x = max(0, maxOffsetX - (isFirstLayout ? 0 : distanceFromEnd))
     }
     positionHoverLabel()
   }
@@ -239,7 +263,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     let tolerance: CGFloat = 4
     var closest: ReactionPopupActionButton?
     var closestDistance = CGFloat.infinity
-    for button in orderedButtons {
+    for button in buttonsLeftToRight {
       let frame = button.restingFrame
       if frame.minX > point.x + tolerance { break }
       let visible = frame.intersection(viewport)
