@@ -6,14 +6,42 @@ import android.graphics.Matrix
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.app.Activity
 import android.view.MotionEvent
 import android.view.View
+import android.view.Window
+import androidx.activity.ComponentDialog
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.view.ancestors
 import com.facebook.react.uimanager.RootView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+
+// Counts pointers on the whole window, like iOS checking every touch on the root.
+internal class WindowPointers(private val original: Window.Callback) : Window.Callback by original {
+  var count = 0
+    private set
+  var downTime = -1L
+    private set
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    downTime = event.downTime
+    count = when (event.actionMasked) {
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 0
+      MotionEvent.ACTION_POINTER_UP -> event.pointerCount - 1
+      else -> event.pointerCount
+    }
+    return original.dispatchTouchEvent(event)
+  }
+
+  fun reset() {
+    count = 0
+    downTime = -1L
+  }
+}
 
 class EmojisPopupWrapper(
   context: Context,
@@ -71,6 +99,7 @@ class EmojisPopupWrapper(
   private class Press(down: MotionEvent, var params: ReactionPopupShowParams?) {
     val startX = down.rawX
     val startY = down.rawY
+    val downTime = down.downTime
     val deadline = down.eventTime + LONG_PRESS_TIMEOUT
     var latest = MotionEvent.obtainNoHistory(down)
     // Once the child has been cancelled this stream is ours, even if the tray closes.
@@ -83,8 +112,7 @@ class EmojisPopupWrapper(
   private var dragToken: ReactionPopupPresenter.DragToken? = null
   private val mainHandler = Handler(Looper.getMainLooper())
   private val holdSlop = dp(HOLD_SLOP_DP)
-  private var streamPointer = -1
-  private var streamDownTime = 0L
+  private var pointers: WindowPointers? = null
   private var registeredAnchorId: String? = null
 
   private val longPressRunnable = Runnable { press?.let { startHold(it, it.latest) } }
@@ -93,7 +121,7 @@ class EmojisPopupWrapper(
     val params = current.params ?: return
     current.params = null // A failed attempt must not be retried on UP.
     mainHandler.removeCallbacks(longPressRunnable)
-    if (anotherPointerIsDown()) return
+    if (anotherPointerIsDown(current)) return
     dragToken = ReactionPopupPresenter.showForDrag(
       appContext.currentActivity, params, this,
     ) { action -> onDragComplete(params.anchorId, action) } ?: return
@@ -110,25 +138,19 @@ class EmojisPopupWrapper(
     parent?.requestDisallowInterceptTouchEvent(true)
   }
 
-  // Each wrapper sees only its own split stream, so compare streams across the window.
-  private fun anotherPointerIsDown(): Boolean = synchronized(activeStreams) {
-    activeStreams.any {
-      it !== this && it.rootView === rootView && it.streamDownTime == streamDownTime &&
-        it.streamPointer != streamPointer
-    }
+  // A tracker that missed this gesture is out of the callback chain, so it is ignored.
+  private fun anotherPointerIsDown(current: Press): Boolean {
+    val window = pointers ?: return false
+    return window.downTime == current.downTime && window.count > 1
   }
 
-  private fun trackStream(down: MotionEvent) = synchronized(activeStreams) {
-    activeStreams.removeAll {
-      !it.isAttachedToWindow || (it.rootView === rootView && it.streamDownTime != down.downTime)
-    }
-    streamPointer = down.getPointerId(0)
-    streamDownTime = down.downTime
-    activeStreams.add(this)
-  }
-
-  private fun untrackStream() = synchronized(activeStreams) {
-    activeStreams.remove(this)
+  private fun hostWindow(): Window? {
+    val owner = findViewTreeOnBackPressedDispatcherOwner()
+    return listOfNotNull(
+      (owner as? ComponentDialog)?.window,
+      (owner as? Activity)?.window,
+      appContext.currentActivity?.window,
+    ).firstOrNull { it.peekDecorView() === rootView }
   }
 
   private fun cancelReactTouch(current: Press, cancel: MotionEvent) {
@@ -174,18 +196,6 @@ class EmojisPopupWrapper(
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-    val action = event.actionMasked
-    if (action == MotionEvent.ACTION_DOWN) trackStream(event)
-    val handled = dispatchPress(event)
-    if ((action == MotionEvent.ACTION_DOWN && !handled) ||
-      action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
-    ) {
-      untrackStream()
-    }
-    return handled
-  }
-
-  private fun dispatchPress(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
       cancelTouch()
       if (gestureMode == DRAG_MODE) press = Press(event, gestureProps.params)
@@ -289,12 +299,14 @@ class EmojisPopupWrapper(
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    pointers = hostWindow()?.let(::windowPointers)
     refreshRegistration()
   }
 
   override fun onDetachedFromWindow() {
     cancelTouch()
-    untrackStream()
+    pointers?.reset()
+    pointers = null
     unregisterCurrentAnchor()
     super.onDetachedFromWindow()
   }
@@ -328,7 +340,17 @@ class EmojisPopupWrapper(
     private const val LONG_PRESS_TIMEOUT = 350L
     private const val HOLD_SLOP_DP = 20f
     private val anchorsById = mutableMapOf<String, MutableList<WeakReference<EmojisPopupWrapper>>>()
-    private val activeStreams = mutableSetOf<EmojisPopupWrapper>()
+    // Weak values: the callback chain owns the tracker, and the tracker reaches the window.
+    private val trackers = WeakHashMap<Window, WeakReference<WindowPointers>>()
+
+    private fun windowPointers(window: Window): WindowPointers? = synchronized(trackers) {
+      trackers[window]?.get()?.let { return it }
+      val original = window.callback ?: return null
+      WindowPointers(original).also {
+        window.callback = it
+        trackers[window] = WeakReference(it)
+      }
+    }
 
     internal fun anchorView(anchorId: String): EmojisPopupWrapper? =
       synchronized(anchorsById) {

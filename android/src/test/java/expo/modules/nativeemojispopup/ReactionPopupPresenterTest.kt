@@ -165,6 +165,40 @@ class ReactionPopupPresenterTest {
     }
   }
 
+  private fun View.centre(): Pair<Float, Float> {
+    val at = IntArray(2).also(::getLocationInWindow)
+    return at[0] + width / 2f to at[1] + height / 2f
+  }
+
+  private fun View.moveTo(left: Int, top: Int) {
+    (layoutParams as ViewGroup.MarginLayoutParams).setMargins(left, top, 0, 0)
+    requestLayout()
+    idle()
+  }
+
+  private fun blocker() = View(activity).apply {
+    isClickable = true
+    (anchor.parent as ViewGroup).addView(this, 120, 80)
+    moveTo(0, 200)
+  }
+
+  // Dispatches through Window.Callback, like the system, so the window sees every pointer.
+  private fun windowTouch(action: Int, down: Long, vararg points: Pair<Float, Float>) {
+    val properties = Array(points.size) {
+      MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER }
+    }
+    val coords = Array(points.size) { MotionEvent.PointerCoords().apply { x = points[it].first; y = points[it].second } }
+    val event = MotionEvent.obtain(
+      down, SystemClock.uptimeMillis(), action, points.size, properties, coords,
+      0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+    )
+    try {
+      activity.window.callback.dispatchTouchEvent(event)
+    } finally {
+      event.recycle()
+    }
+  }
+
   private fun mountUnderReact(
     onStart: (MotionEvent) -> Unit,
     onEnd: (MotionEvent) -> Unit,
@@ -746,16 +780,18 @@ class ReactionPopupPresenterTest {
     (anchor.parent as ViewGroup).addView(input, 200, 60)
     idle()
     assertTrue(input.requestFocus())
+    val original = activity.window.callback
+    assertTrue(original is WindowPointers)
     val pending = show()
     assertTrue(input.isFocused)
     val callback = checkNotNull(activity.window.callback)
-    assertNotSame(activity, callback)
+    assertNotSame(original, callback)
     callback.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
     callback.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
     idle()
     assertEquals(mapOf("type" to "dismiss"), runBlocking { pending.await() })
     assertTrue(input.isFocused)
-    assertSame(activity, activity.window.callback)
+    assertSame(original, activity.window.callback)
     val next = show()
     activity.onBackPressedDispatcher.onBackPressed()
     idle()
@@ -798,35 +834,111 @@ class ReactionPopupPresenterTest {
   }
 
   @Test fun aSecondFingerOnAnotherRowRefusesBothHolds() {
-    val other = sibling("other")
+    val other = sibling("other").apply { moveTo(200, 0) }
     val down = SystemClock.uptimeMillis()
-    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
     idle(100)
-    touch(other, MotionEvent.ACTION_DOWN, down, pointerId = 1)
+    windowTouch(SECOND_DOWN, down, anchor.centre(), other.centre())
     idle()
     assertTrue(overlays().isEmpty())
-    touch(anchor, MotionEvent.ACTION_UP, down, pointerId = 0)
-    touch(other, MotionEvent.ACTION_UP, down, pointerId = 1)
+    windowTouch(MotionEvent.ACTION_POINTER_UP, down, anchor.centre(), other.centre())
+    windowTouch(MotionEvent.ACTION_UP, down, other.centre())
     assertTrue(events.isEmpty())
     val next = SystemClock.uptimeMillis()
-    touch(other, MotionEvent.ACTION_DOWN, next)
+    windowTouch(MotionEvent.ACTION_DOWN, next, other.centre())
     idle()
     assertEquals(1, overlays().size)
   }
 
   @Test fun aSecondRowHoldsFromItsOwnLandingOnceTheFirstFingerLifts() {
-    val other = sibling("other")
+    val other = sibling("other").apply { moveTo(200, 0) }
     val down = SystemClock.uptimeMillis()
-    touch(anchor, MotionEvent.ACTION_DOWN, down)
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
     idle(100)
-    touch(other, MotionEvent.ACTION_DOWN, down, pointerId = 1)
+    windowTouch(SECOND_DOWN, down, anchor.centre(), other.centre())
     idle(100)
-    touch(anchor, MotionEvent.ACTION_UP, down)
+    windowTouch(MotionEvent.ACTION_POINTER_UP, down, anchor.centre(), other.centre())
     assertEquals(listOf("onTap"), events)
     idle(249)
     assertTrue(overlays().isEmpty())
     idle(1)
     assertEquals(1, overlays().size)
+  }
+
+  @Test fun aFingerAnywhereOnTheWindowRefusesAHold() {
+    val other = blocker()
+    val down = SystemClock.uptimeMillis()
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
+    idle(100)
+    windowTouch(SECOND_DOWN, down, anchor.centre(), other.centre())
+    idle()
+    assertTrue(overlays().isEmpty())
+    windowTouch(SECOND_UP, down, anchor.centre(), other.centre())
+    windowTouch(MotionEvent.ACTION_UP, down, anchor.centre())
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun aMissedUpOrCancelCannotRefuseHoldsForever() {
+    val other = blocker()
+    val tracker = activity.window.callback as WindowPointers
+    var down = SystemClock.uptimeMillis()
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
+    windowTouch(SECOND_DOWN, down, anchor.centre(), other.centre())
+    assertEquals(2, tracker.count)
+    // Both UPs are lost; the next gesture starts a fresh count.
+    down = SystemClock.uptimeMillis() + 1
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
+    assertEquals(1, tracker.count)
+    idle()
+    assertEquals(1, overlays().size)
+    windowTouch(MotionEvent.ACTION_UP, down, anchor.centre())
+    activity.onBackPressedDispatcher.onBackPressed()
+    idle()
+    assertTrue(overlays().isEmpty())
+    down = SystemClock.uptimeMillis()
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
+    windowTouch(SECOND_DOWN, down, anchor.centre(), other.centre())
+    windowTouch(MotionEvent.ACTION_CANCEL, down, anchor.centre(), other.centre())
+    assertEquals(0, tracker.count)
+  }
+
+  @Test fun aTrackerOutsideTheCallbackChainIsIgnored() {
+    val other = blocker()
+    val tracker = activity.window.callback as WindowPointers
+    val down = SystemClock.uptimeMillis()
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
+    windowTouch(SECOND_DOWN, down, anchor.centre(), other.centre())
+    activity.window.callback = activity
+    windowTouch(MotionEvent.ACTION_DOWN, SystemClock.uptimeMillis() + 1, anchor.centre())
+    idle()
+    assertEquals(2, tracker.count)
+    assertEquals(1, overlays().size)
+  }
+
+  @Test fun detachingOrChangingWindowResetsTracking() {
+    val other = blocker()
+    val tracker = activity.window.callback as WindowPointers
+    val down = SystemClock.uptimeMillis()
+    windowTouch(MotionEvent.ACTION_DOWN, down, anchor.centre())
+    windowTouch(SECOND_DOWN, down, anchor.centre(), other.centre())
+    val parent = anchor.parent as ViewGroup
+    parent.removeView(anchor)
+    assertEquals(0, tracker.count)
+    parent.addView(anchor, 120, 80)
+    idle()
+    assertSame(tracker, activity.window.callback)
+    parent.removeView(anchor)
+    val dialog = ComponentDialog(activity)
+    dialog.setContentView(anchor, ViewGroup.LayoutParams(120, 80))
+    dialog.show()
+    try {
+      idle()
+      val dialogTracker = checkNotNull(dialog.window).callback
+      assertTrue(dialogTracker is WindowPointers)
+      assertNotSame(tracker, dialogTracker)
+    } finally {
+      dialog.dismiss()
+    }
   }
 
   @Test fun holdAndTapTolerateTwentyDpOfDrift() {
@@ -943,5 +1055,10 @@ class ReactionPopupPresenterTest {
     parent.removeView(anchor)
     idle()
     assertEquals(mapOf("type" to "dismiss"), runBlocking { pending.await() })
+  }
+
+  private companion object {
+    const val SECOND_DOWN = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+    const val SECOND_UP = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
   }
 }
