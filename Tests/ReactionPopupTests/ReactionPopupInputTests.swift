@@ -46,6 +46,18 @@ final class ReactionPopupInputTests: XCTestCase {
   }
 
   @MainActor
+  private func waitForOpen(_ overlay: ReactionPopupOverlayView) {
+    func animating(_ view: UIView) -> Bool {
+      !(view.layer.animationKeys() ?? []).isEmpty || view.subviews.contains(where: animating)
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while (!overlay.hasOpened || animating(overlay)) && Date() < deadline {
+      spinRunLoop(0.02)
+    }
+    XCTAssertTrue(overlay.hasOpened)
+  }
+
+  @MainActor
   func testEscapeAlwaysDismissesAndReturnsVoiceOverFocusToTheAnchor() throws {
     let f = Fixture()
     defer { f.close() }
@@ -205,6 +217,8 @@ final class ReactionPopupInputTests: XCTestCase {
     spinRunLoop(0.05)
     XCTAssertEqual(overlay.trayView.center.x, f.anchor.center.x)
 
+    // Idle starts once the open and entrance animations have finished.
+    waitForOpen(overlay)
     // A 30 Hz display link would tick about 15 times here.
     let checks = overlay.hostCheckCount
     spinRunLoop(0.5)
