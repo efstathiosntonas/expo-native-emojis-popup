@@ -21,7 +21,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
@@ -550,9 +549,7 @@ class ReactionPopupLayout(
     val top = glyphTop - hoverLabelView.measuredHeight - dp(4f)
     if (params.hideLabelsInSafeArea) {
       getLocationInWindow(location)
-      val safeTop = ViewCompat.getRootWindowInsets(this)
-        ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        ?.top ?: 0
+      val safeTop = ViewCompat.getRootWindowInsets(this)?.popupSafeArea()?.top ?: 0
       if (location[1] + top * scaleY < safeTop) return false
     }
 
@@ -565,8 +562,7 @@ class ReactionPopupLayout(
     val windowWidth = rootView.width
     if (windowWidth <= 0 || scaleX <= 0f) return x
     getLocationInWindow(location)
-    val insets = ViewCompat.getRootWindowInsets(this)
-      ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+    val insets = ViewCompat.getRootWindowInsets(this)?.popupSafeArea()
     val margin = px(params.edgePadding)
     val min = ((insets?.left ?: 0) + margin - location[0]) / scaleX
     val max = (windowWidth - (insets?.right ?: 0) - margin - location[0]) / scaleX - hoverLabelView.measuredWidth

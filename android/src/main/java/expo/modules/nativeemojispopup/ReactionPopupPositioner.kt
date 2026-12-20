@@ -2,20 +2,52 @@ package expo.modules.nativeemojispopup
 
 import android.graphics.Rect
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.widget.FrameLayout
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+
+private const val MIN_VISIBLE_ALPHA = 0.01f
+
+/** The area the tray and its labels must stay inside: bars, cutout and keyboard. */
+internal fun WindowInsetsCompat.popupSafeArea(): Insets =
+  getInsets(
+    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+      WindowInsetsCompat.Type.ime(),
+  )
+
+private fun View.isTransparent(): Boolean =
+  generateSequence(this) { it.parent as? View }.any { it.alpha < MIN_VISIBLE_ALPHA }
+
+// A zero-size React wrapper is measured by the union of its visible children, as on iOS.
+private fun View.visibleFrame(frame: Rect, opening: Boolean): Boolean {
+  if (visibility != View.VISIBLE || (opening && alpha < MIN_VISIBLE_ALPHA)) return false
+  if (width > 0 && height > 0) return getGlobalVisibleRect(frame) && !frame.isEmpty
+  if (this !is ViewGroup) return false
+  val union = Rect()
+  val child = Rect()
+  for (index in 0 until childCount) {
+    if (getChildAt(index).visibleFrame(child, opening)) union.union(child)
+  }
+  frame.set(union)
+  return !frame.isEmpty
+}
+
+/** Alpha is checked only when opening, so an open tray survives its row fading out. */
+internal fun EmojisPopupWrapper.canPresent(frame: Rect = Rect(), opening: Boolean = true): Boolean =
+  isAttachedToWindow && isShown && !(opening && isTransparent()) && visibleFrame(frame, opening)
 
 internal fun EmojisPopupWrapper.requireVisibleFrame(
   host: ViewGroup,
   expectedId: String,
   frame: Rect = Rect(),
+  opening: Boolean = false,
 ): Rect {
-  if (!isAttachedToWindow || rootView !== host || anchorId != expectedId ||
-    !isShown || !getGlobalVisibleRect(frame) || frame.isEmpty
-  ) {
+  if (rootView !== host || anchorId != expectedId || !canPresent(frame, opening)) {
     throw EmojisPopupException(
       EmojisPopupErrorCode.ANCHOR_NOT_MEASURABLE,
       "Emojis popup anchor could not be measured.",
@@ -36,6 +68,8 @@ internal class ReactionPopupPositioner(
   private val lastFrame = Rect()
   private val lastBounds = Rect()
   private var lastSafeTop = 0
+  private var rootInsets: WindowInsets? = null
+  private var safeArea = Insets.NONE
 
   init {
     update()
@@ -53,18 +87,26 @@ internal class ReactionPopupPositioner(
     return true
   }
 
+  // The window reuses its insets object until they change, so compare by identity.
+  private fun currentSafeArea(): Insets {
+    val raw = host.rootWindowInsets
+    if (raw == null || raw !== rootInsets) {
+      rootInsets = raw
+      safeArea = ViewCompat.getRootWindowInsets(host)?.popupSafeArea() ?: Insets.NONE
+    }
+    return safeArea
+  }
+
   private fun update() {
-    val insets = ViewCompat.getRootWindowInsets(host)?.getInsets(
-      WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-    )
-    val safeTop = insets?.top ?: 0
+    val insets = currentSafeArea()
+    val safeTop = insets.top
     val safeTopChanged = safeTop != lastSafeTop
     lastSafeTop = safeTop
     bounds.set(
-      maxOf(host.paddingLeft, insets?.left ?: 0),
+      maxOf(host.paddingLeft, insets.left),
       maxOf(host.paddingTop, safeTop),
-      host.width - maxOf(host.paddingRight, insets?.right ?: 0),
-      host.height - maxOf(host.paddingBottom, insets?.bottom ?: 0),
+      host.width - maxOf(host.paddingRight, insets.right),
+      host.height - maxOf(host.paddingBottom, insets.bottom),
     )
     val padding = host.dp(params.edgePadding)
     if (padding < 0 || padding > minOf(bounds.width(), bounds.height()) / 2) invalidSize()

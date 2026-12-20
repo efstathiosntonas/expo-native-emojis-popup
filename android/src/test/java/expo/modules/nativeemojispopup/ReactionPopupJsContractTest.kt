@@ -61,7 +61,8 @@ class ReactionPopupJsContractTest {
     Mockito.`when`(react.isBridgeless).thenReturn(true)
     anchor = EmojisPopupWrapper(ThemedReactContext(react, activity, null, 0), app).apply {
       anchorId = "contract"
-      gestureMode = "longPressDrag"
+      gestureProps.mode = "longPressDrag"
+      onViewDidUpdateProps()
     }
     activity.setContentView(anchor, ViewGroup.LayoutParams(120, 80))
     idle()
@@ -75,6 +76,12 @@ class ReactionPopupJsContractTest {
     } finally {
       eventSink.close()
     }
+  }
+
+  // Mirrors Expo: props are stored first, then OnViewDidUpdateProps applies them.
+  private fun EmojisPopupWrapper.updateDragParams(value: Map<String, Any?>?) {
+    gestureProps.updateDragParams(value)
+    onViewDidUpdateProps()
   }
 
   private fun idle(ms: Long = 500) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)

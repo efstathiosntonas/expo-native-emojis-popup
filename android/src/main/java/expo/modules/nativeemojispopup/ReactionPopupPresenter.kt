@@ -36,8 +36,7 @@ object ReactionPopupPresenter {
   }
 
   private val mainHandler = Handler(Looper.getMainLooper())
-  // The host owns the overlay, whose disposal callback retains the presentation.
-  // The process-wide lookup must not keep an abandoned window alive.
+  // Weak, so this process-wide lookup can't keep an abandoned window alive.
   private var activeReference: WeakReference<Presentation>? = null
   private var active: Presentation?
     get() = activeReference?.get()
@@ -105,16 +104,6 @@ object ReactionPopupPresenter {
     active?.takeIf { it.anchor === anchor }?.overlay?.dispose()
   }
 
-  internal fun anchorDetached(anchor: EmojisPopupWrapper) {
-    val presentation = active?.takeIf { it.anchor === anchor } ?: return
-    // React Native may reparent the same row within one UI transaction.
-    mainHandler.post {
-      if (active === presentation && (!anchor.isAttachedToWindow || anchor.rootView !== presentation.host)) {
-        presentation.overlay.dispose()
-      }
-    }
-  }
-
   private fun prepare(
     activity: Activity?,
     params: ReactionPopupShowParams,
@@ -140,10 +129,11 @@ object ReactionPopupPresenter {
         "Emojis popup could not resolve the anchor's window.",
       )
 
-    val frame = anchor.requireVisibleFrame(host, params.anchorId)
+    val frame = anchor.requireVisibleFrame(host, params.anchorId, opening = true)
     val content = ReactionPopupLayout(host.context, params)
     val overlay = ReactionPopupOverlayView(host.context, params, content)
     overlay.positioner = ReactionPopupPositioner(host, anchor, params, overlay, frame)
+    overlay.accessibilityAnchor = anchor
     return Presentation(host, anchor, params, overlay, if (source != null) DragToken() else null)
   }
 
@@ -154,8 +144,7 @@ object ReactionPopupPresenter {
   ) {
     val overlay = presentation.overlay
     var failure: Throwable? = null
-    // Installed before attachment and drained by the overlay on every exit, even
-    // when the window disappears during entry or an animated dismissal.
+    // Installed before attachment; the overlay drains it on every exit path.
     overlay.onDisposed = {
       if (active === presentation) active = null
       presentation.finishDrag()
@@ -181,8 +170,7 @@ object ReactionPopupPresenter {
     try {
       presentation.host.addView(overlay)
       if (active !== presentation || continuation?.isActive == false) return overlay.dispose()
-      triggerHapticIfNeeded(overlay.contentView, presentation.params, HapticKind.OPEN)
-      if (active !== presentation || continuation?.isActive == false) return overlay.dispose()
+      haptic(overlay.contentView, presentation.params.haptics.onOpen, HapticFeedbackConstants.LONG_PRESS)
       overlay.animateIn()
       onPresented()
     } catch (error: Exception) {
@@ -203,12 +191,13 @@ object ReactionPopupPresenter {
     presentation.action = action
     val content = presentation.overlay.contentView
     content.clearHover()
-    val kind = when (action) {
-      is ReactionAction.Select -> HapticKind.SELECT
-      ReactionAction.Plus -> HapticKind.PLUS
-      null -> null
+    val haptics = presentation.params.haptics
+    when (action) {
+      is ReactionAction.Select -> haptic(content, haptics.onSelect, selectHaptic)
+      ReactionAction.Plus -> haptic(content, haptics.onPlus, HapticFeedbackConstants.KEYBOARD_TAP)
+      null -> Unit
     }
-    if (kind != null) triggerHapticIfNeeded(content, presentation.params, kind)
+    presentation.overlay.passesTouchesThrough = true
     presentation.overlay.animateOut()
     // Drag events belong to the current row. Do not delay them until after reuse.
     presentation.finishDrag()
@@ -221,40 +210,14 @@ object ReactionPopupPresenter {
       null -> mapOf("type" to "dismiss")
     }
 
-  private fun triggerHapticIfNeeded(
-    view: View,
-    params: ReactionPopupShowParams,
-    kind: HapticKind,
-  ) {
-    val enabled =
-      when (kind) {
-        HapticKind.OPEN -> params.haptics.onOpen
-        HapticKind.PLUS -> params.haptics.onPlus
-        HapticKind.SELECT -> params.haptics.onSelect
-      }
+  private fun haptic(view: View, enabled: Boolean, constant: Int) {
+    if (enabled) view.performHapticFeedback(constant)
+  }
 
-    if (!enabled) {
-      return
+  private val selectHaptic =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      HapticFeedbackConstants.CONFIRM
+    } else {
+      HapticFeedbackConstants.KEYBOARD_TAP
     }
-
-    val constant =
-      when (kind) {
-        HapticKind.OPEN -> HapticFeedbackConstants.LONG_PRESS
-        HapticKind.PLUS -> HapticFeedbackConstants.KEYBOARD_TAP
-        HapticKind.SELECT ->
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.CONFIRM
-          } else {
-            HapticFeedbackConstants.KEYBOARD_TAP
-          }
-      }
-
-    view.performHapticFeedback(constant)
-  }
-
-  private enum class HapticKind {
-    OPEN,
-    PLUS,
-    SELECT,
-  }
 }

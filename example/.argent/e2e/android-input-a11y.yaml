@@ -1,0 +1,206 @@
+version: 3
+requires:
+  platform: android
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: dual-mode-trigger
+  # Scroll to the end, then pull the rows to a fixed spot just above where the keyboard will be.
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - await: { idle: true, stableFor: 400, timeout: 5000 }
+  - tool: gesture-custom
+    args:
+      events:
+        - { type: Down, x: 0.5, y: 0.12 }
+        - { type: Move, x: 0.5, y: 0.22, delayMs: 150 }
+        - { type: Move, x: 0.5, y: 0.32, delayMs: 150 }
+        - { type: Move, x: 0.5, y: 0.42, delayMs: 150 }
+        - { type: Move, x: 0.5, y: 0.525, delayMs: 150 }
+        - { type: Move, x: 0.5, y: 0.525, delayMs: 400 }
+        - { type: Up, x: 0.5, y: 0.525, delayMs: 100 }
+  - tool: gesture-custom
+    args:
+      events:
+        - { type: Down, x: 0.5, y: 0.1 }
+        - { type: Move, x: 0.5, y: 0.16, delayMs: 150 }
+        - { type: Move, x: 0.5, y: 0.22, delayMs: 150 }
+        - { type: Move, x: 0.5, y: 0.22, delayMs: 400 }
+        - { type: Up, x: 0.5, y: 0.22, delayMs: 100 }
+  - tap:
+      id: chat-input
+  - await:
+      exists:
+        text:
+          equals: Input focused
+        id: chat-focus
+  # Rows sit just above the keyboard; a 'below' tray must not open under it.
+  - assert:
+      visible:
+        id: chat-row-a-trigger
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.297
+          y: 0.48
+        - type: Up
+          x: 0.297
+          y: 0.48
+          delayMs: 850
+  - await:
+      visible:
+        text:
+          equals: Like
+  # The tray must not take focus from the text field.
+  - assert:
+      exists:
+        text:
+          equals: Input focused
+        id: chat-focus
+  - tap:
+      text:
+        equals: Like
+  - await:
+      exists:
+        text:
+          equals: "A: Like"
+        id: chat-result
+  - assert:
+      exists:
+        text:
+          equals: Input focused
+        id: chat-focus
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.297
+          y: 0.48
+        - type: Up
+          x: 0.297
+          y: 0.48
+          delayMs: 850
+  - await:
+      visible:
+        text:
+          equals: Like
+  # The first Back closes the keyboard; the tray stays open and the second Back closes it.
+  - tool: button
+    args:
+      button: back
+  - await:
+      visible:
+        text:
+          equals: Like
+  - tool: button
+    args:
+      button: back
+  - await:
+      hidden:
+        text:
+          equals: Like
+  - assert:
+      visible:
+        text:
+          equals: "A: dismissed"
+        id: chat-result
+  - assert:
+      visible:
+        text:
+          equals: Input focused
+        id: chat-focus
+  # A hold tolerates 12dp of drift (20dp limit, as on iOS).
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.703
+          y: 0.48
+        - type: Move
+          x: 0.72
+          y: 0.48
+          delayMs: 60
+        - type: Move
+          x: 0.736
+          y: 0.48
+          delayMs: 60
+        - type: Move
+          x: 0.736
+          y: 0.48
+          delayMs: 700
+        - type: Up
+          x: 0.736
+          y: 0.48
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          equals: Love
+  - tap:
+      text:
+        equals: Love
+  - await:
+      visible:
+        text:
+          equals: "B: Love"
+        id: chat-result
+  # The keyboard is closed, so trays open below. A new hold works while the previous tray fades out.
+  - tool: gesture-custom
+    args:
+      events:
+        - { type: Down, x: 0.297, y: 0.48 }
+        - { type: Move, x: 0.297, y: 0.48, delayMs: 700 }
+        - { type: Move, x: 0.386, y: 0.57, delayMs: 150 }
+        - { type: Up, x: 0.386, y: 0.57, delayMs: 150 }
+        - { type: Down, x: 0.297, y: 0.48, delayMs: 100 }
+        - { type: Move, x: 0.297, y: 0.48, delayMs: 700 }
+        - { type: Move, x: 0.52, y: 0.57, delayMs: 150 }
+        - { type: Up, x: 0.52, y: 0.57, delayMs: 150 }
+  - await:
+      visible:
+        text:
+          equals: "A: Wow"
+        id: chat-result
+  # Fingers on two rows refuse both holds.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.297
+          y: 0.48
+          x2: 0.703
+          y2: 0.48
+        - type: Up
+          x: 0.297
+          y: 0.48
+          x2: 0.703
+          y2: 0.48
+          delayMs: 900
+  - await:
+      idle: true
+      stableFor: 400
+      timeout: 5000
+  - assert:
+      hidden:
+        text:
+          equals: Like
+  - assert:
+      visible:
+        text:
+          equals: "A: Wow"
+        id: chat-result
+shutdown:
+  - script:
+      path: ../scripts/release-injected-pointers.mjs

@@ -6,22 +6,47 @@ import android.graphics.Matrix
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.app.Activity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
+import android.view.Window
+import androidx.activity.ComponentDialog
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.view.ancestors
 import com.facebook.react.uimanager.RootView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+
+// Counts pointers on the whole window, like iOS checking every touch on the root.
+internal class WindowPointers(private val original: Window.Callback) : Window.Callback by original {
+  var count = 0
+    private set
+  var downTime = -1L
+    private set
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    downTime = event.downTime
+    count = when (event.actionMasked) {
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 0
+      MotionEvent.ACTION_POINTER_UP -> event.pointerCount - 1
+      else -> event.pointerCount
+    }
+    return original.dispatchTouchEvent(event)
+  }
+
+  fun reset() {
+    count = 0
+    downTime = -1L
+  }
+}
 
 class EmojisPopupWrapper(
   context: Context,
   appContext: AppContext,
 ) : ExpoView(context, appContext) {
-  private val moduleAppContext = appContext
-
   init {
     clipChildren = false
     clipToPadding = false
@@ -60,20 +85,10 @@ class EmojisPopupWrapper(
 
   internal val gestureProps = GestureProps()
 
-  var gestureMode: String
+  val gestureMode: String
     get() = gestureProps.mode
-    set(value) {
-      gestureProps.mode = value
-      onViewDidUpdateProps()
-    }
 
-  fun updateDragParams(value: Map<String, Any?>?) {
-    gestureProps.updateDragParams(value)
-    onViewDidUpdateProps()
-  }
-
-  // Expo iterates the changed props in map order. Wait for the new anchor ID before
-  // revoking options so a dismissal cannot reach a recycled row's new listener.
+  // Revoke options only after the batch so a dismissal can't reach a recycled row.
   internal fun onViewDidUpdateProps() {
     gestureProps.error?.let {
       gestureProps.error = null
@@ -95,7 +110,8 @@ class EmojisPopupWrapper(
   private class Press(down: MotionEvent, var params: ReactionPopupShowParams?) {
     val startX = down.rawX
     val startY = down.rawY
-    val deadline = down.downTime + LONG_PRESS_TIMEOUT
+    val downTime = down.downTime
+    val deadline = down.eventTime + LONG_PRESS_TIMEOUT
     var latest = MotionEvent.obtainNoHistory(down)
     // Once the child has been cancelled this stream is ours, even if the tray closes.
     var ownsStream = false
@@ -106,7 +122,8 @@ class EmojisPopupWrapper(
   // The token outlives the touch if an outside release converts the popup to taps.
   private var dragToken: ReactionPopupPresenter.DragToken? = null
   private val mainHandler = Handler(Looper.getMainLooper())
-  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+  private val holdSlop = dp(HOLD_SLOP_DP)
+  private var pointers: WindowPointers? = null
   private var registeredAnchorId: String? = null
 
   private val longPressRunnable = Runnable { press?.let { startHold(it, it.latest) } }
@@ -115,24 +132,36 @@ class EmojisPopupWrapper(
     val params = current.params ?: return
     current.params = null // A failed attempt must not be retried on UP.
     mainHandler.removeCallbacks(longPressRunnable)
-    val token = ReactionPopupPresenter.showForDrag(
-      moduleAppContext.currentActivity, params, this,
+    if (anotherPointerIsDown(current)) return
+    dragToken = ReactionPopupPresenter.showForDrag(
+      appContext.currentActivity, params, this,
     ) { action -> onDragComplete(params.anchorId, action) } ?: return
-    if (press !== current) return ReactionPopupPresenter.cancelDrag(token)
 
-    dragToken = token
     current.ownsStream = true
     val cancel = cancellationFor(event)
     try {
-      // React's root observes UP before its children. A queued UP beating the timer
-      // can still cancel the Android child, but React has already ended that gesture.
+      // React has already ended a gesture whose UP beat the timer.
       if (event.actionMasked != MotionEvent.ACTION_UP) cancelReactTouch(current, cancel)
-      // Route cancellation through ViewGroup so it also clears the child touch target.
-      if (press === current) cancelChildTouch(cancel)
+      cancelChildTouch(cancel)
     } finally {
       cancel.recycle()
     }
-    if (press === current) parent?.requestDisallowInterceptTouchEvent(true)
+    parent?.requestDisallowInterceptTouchEvent(true)
+  }
+
+  // A tracker that missed this gesture is out of the callback chain, so it is ignored.
+  private fun anotherPointerIsDown(current: Press): Boolean {
+    val window = pointers ?: return false
+    return window.downTime == current.downTime && window.count > 1
+  }
+
+  private fun hostWindow(): Window? {
+    val owner = findViewTreeOnBackPressedDispatcherOwner()
+    return listOfNotNull(
+      (owner as? ComponentDialog)?.window,
+      (owner as? Activity)?.window,
+      appContext.currentActivity?.window,
+    ).firstOrNull { it.peekDecorView() === rootView }
   }
 
   private fun cancelReactTouch(current: Press, cancel: MotionEvent) {
@@ -150,8 +179,7 @@ class EmojisPopupWrapper(
   }
 
   private fun cancelChildTouch(cancel: MotionEvent) {
-    // ViewGroup skips its normal coordinate transform for CANCEL. The public
-    // wrapper accepts a single child, which may itself be translated or scaled.
+    // ViewGroup skips its coordinate transform for CANCEL, so map into the single child.
     if (childCount == 1) {
       val child = getChildAt(0)
       cancel.offsetLocation((scrollX - child.left).toFloat(), (scrollY - child.top).toFloat())
@@ -163,8 +191,7 @@ class EmojisPopupWrapper(
     super.dispatchTouchEvent(cancel)
   }
 
-  // A hold only starts on a single pointer. Construct at the raw point before
-  // applying the local offset to preserve both coordinate spaces and pointer ID.
+  // Build at the raw point, then localise, keeping both coordinate spaces and the pointer ID.
   private fun cancellationFor(event: MotionEvent): MotionEvent {
     val pointer = MotionEvent.PointerProperties().also { event.getPointerProperties(0, it) }
     val coords = MotionEvent.PointerCoords().also {
@@ -188,12 +215,11 @@ class EmojisPopupWrapper(
     val current = press ?: return super.dispatchTouchEvent(event)
     val dx = event.rawX - current.startX
     val dy = event.rawY - current.startY
-    val moved = dx * dx + dy * dy > touchSlop * touchSlop
+    val moved = dx * dx + dy * dy > holdSlop * holdSlop
     if (current.params != null && !moved && event.eventTime >= current.deadline &&
       (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_MOVE)
     ) {
       startHold(current, event)
-      if (press !== current) return true
     }
     if (current.ownsStream) {
       val token = dragToken
@@ -220,8 +246,7 @@ class EmojisPopupWrapper(
       MotionEvent.ACTION_DOWN -> {
         if (!handled) finishTouch()
         else if (current.params != null) {
-          // DOWN bubbles back out through the ancestors. Retire their pending
-          // recognizers while leaving ViewGroup's actual child target intact.
+          // Retire ancestors' pending holds; their child touch target stays intact.
           ancestors.filterIsInstance<EmojisPopupWrapper>().forEach { it.retirePendingPress() }
           mainHandler.postAtTime(longPressRunnable, current.deadline)
         }
@@ -285,13 +310,15 @@ class EmojisPopupWrapper(
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    pointers = hostWindow()?.let(::windowPointers)
     refreshRegistration()
   }
 
   override fun onDetachedFromWindow() {
     cancelTouch()
+    pointers?.reset()
+    pointers = null
     unregisterCurrentAnchor()
-    ReactionPopupPresenter.anchorDetached(this)
     super.onDetachedFromWindow()
   }
 
@@ -322,14 +349,27 @@ class EmojisPopupWrapper(
   companion object {
     private const val DRAG_MODE = "longPressDrag"
     private const val LONG_PRESS_TIMEOUT = 350L
+    private const val HOLD_SLOP_DP = 20f
     private val anchorsById = mutableMapOf<String, MutableList<WeakReference<EmojisPopupWrapper>>>()
+    // Weak values: the callback chain owns the tracker, and the tracker reaches the window.
+    private val trackers = WeakHashMap<Window, WeakReference<WindowPointers>>()
+
+    private fun windowPointers(window: Window): WindowPointers? = synchronized(trackers) {
+      trackers[window]?.get()?.let { return it }
+      val original = window.callback ?: return null
+      WindowPointers(original).also {
+        window.callback = it
+        trackers[window] = WeakReference(it)
+      }
+    }
 
     internal fun anchorView(anchorId: String): EmojisPopupWrapper? =
       synchronized(anchorsById) {
         val views = anchorsById[anchorId] ?: return null
         views.removeAll { it.get() == null }
         if (views.isEmpty()) anchorsById.remove(anchorId)
-        views.lastOrNull()?.get()
+        views.asReversed().firstNotNullOfOrNull { ref -> ref.get()?.takeIf { it.canPresent() } }
+          ?: views.lastOrNull()?.get()
       }
   }
 }

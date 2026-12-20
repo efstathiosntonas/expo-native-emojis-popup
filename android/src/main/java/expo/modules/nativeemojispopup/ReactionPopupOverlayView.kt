@@ -12,21 +12,23 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import android.app.Activity
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import kotlin.math.roundToInt
 
 private fun KeyEvent.isDismissKey() =
   keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE
 
-// Another library may wrap the callback while the tray is open. Leave that chain
-// intact on dismissal, but release the only reference from this delegate to the tray.
-private class DialogKeyCallback(
+// Handles Back/Esc without focus; on dismissal it stays in any newer chain but drops the tray.
+private class DismissKeyCallback(
   private val original: Window.Callback,
   private var overlay: ReactionPopupOverlayView?,
 ) : Window.Callback by original {
@@ -50,6 +52,9 @@ class ReactionPopupOverlayView(
   var onSystemDismiss: (() -> Unit)? = null
   var onDisposed: (() -> Unit)? = null
   internal var positioner: ReactionPopupPositioner? = null
+  internal var accessibilityAnchor: View? = null
+  private val hiddenSiblings = mutableListOf<Pair<View, Int>>()
+  private var trayFocused = false
   private var removeBackHandler: (() -> Unit)? = null
   private var animationFallback: Runnable? = null
   private var entered = false
@@ -73,6 +78,7 @@ class ReactionPopupOverlayView(
     clipToPadding = false
     isFocusable = true
     isFocusableInTouchMode = true
+    ViewCompat.setAccessibilityPaneTitle(this, "Reactions")
     addView(backdropView)
     addView(contentView)
     updateInteraction()
@@ -81,6 +87,12 @@ class ReactionPopupOverlayView(
   // Children retain first refusal for button taps and horizontal scrolling.
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean = true
+
+  // Set once dismissal starts so a new hold reaches the rows under the fading tray.
+  internal var passesTouchesThrough = false
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+    !(passesTouchesThrough && event.actionMasked == MotionEvent.ACTION_DOWN) && super.dispatchTouchEvent(event)
 
   fun enableTaps(onDismiss: () -> Unit) {
     onBackdropTap = onDismiss
@@ -99,6 +111,11 @@ class ReactionPopupOverlayView(
     backdropView.contentDescription = if (dismissible) "Dismiss reactions" else null
     backdropView.importantForAccessibility =
       if (dismissible) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
+    if (interactive && !trayFocused) {
+      trayFocused = true
+      // Wait for layout so TalkBack can place its focus box.
+      post { if (!disposed) contentView.firstView { !it.contentDescription.isNullOrEmpty() }?.focusForAccessibility() }
+    }
   }
 
   // The tray fades itself, so only its sibling backdrop fades here.
@@ -132,6 +149,7 @@ class ReactionPopupOverlayView(
     stopPositioning()
     removeBackHandler?.invoke()
     removeBackHandler = null
+    restoreAccessibility(returnFocus = !detaching)
     cancelBackdropAnimation()
     contentView.cancelAnimations()
     contentView.onActivate = null
@@ -142,8 +160,7 @@ class ReactionPopupOverlayView(
     onDisposed = null
     val host = parent as? ViewGroup
     if (detaching) {
-      // The parent may still be removing this child. A detached window may also
-      // retain its whole hierarchy, so unlink only if it remains after teardown.
+      // The parent may still be removing this child, so unlink after teardown.
       Handler(Looper.getMainLooper()).post {
         if (parent === host) host?.removeView(this)
       }
@@ -158,7 +175,34 @@ class ReactionPopupOverlayView(
     if (disposed) return
     positioner?.let { viewTreeObserver.addOnPreDrawListener(it) }
     removeBackHandler = installBackHandler()
-    requestFocus()
+    hideSiblingsFromAccessibility()
+  }
+
+  // Modal for TalkBack, like accessibilityViewIsModal on iOS.
+  private fun hideSiblingsFromAccessibility() {
+    val host = parent as? ViewGroup ?: return
+    for (index in 0 until host.childCount) {
+      val sibling = host.getChildAt(index)
+      if (sibling === this || sibling.importantForAccessibility == IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
+        continue
+      }
+      hiddenSiblings.add(sibling to sibling.importantForAccessibility)
+      sibling.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+  }
+
+  private fun restoreAccessibility(returnFocus: Boolean) {
+    for ((sibling, previous) in hiddenSiblings) {
+      if (sibling.importantForAccessibility == IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
+        sibling.importantForAccessibility = previous
+      }
+    }
+    hiddenSiblings.clear()
+    val anchor = accessibilityAnchor
+    accessibilityAnchor = null
+    if (!returnFocus || anchor?.isAttachedToWindow != true) return
+    (anchor.firstView { it.isImportantForAccessibility && (it.isFocusable || it.isClickable) } ?: anchor)
+      .focusForAccessibility()
   }
 
   override fun onDetachedFromWindow() {
@@ -182,10 +226,10 @@ class ReactionPopupOverlayView(
       }
       owner.onBackPressedDispatcher.addCallback(back)
 
-      // RN Modal consumes Back and Escape in Dialog.onKey before child dispatch.
-      val window = (owner as? ComponentDialog)?.window
+      // RN Modal consumes Back/Esc in Dialog.onKey, and Esc must not depend on focus.
+      val window = (owner as? ComponentDialog)?.window ?: (owner as? Activity)?.window
       val original = window?.callback
-      val delegate = original?.let { DialogKeyCallback(it, this) }
+      val delegate = original?.let { DismissKeyCallback(it, this) }
       if (delegate != null) window.callback = delegate
       return {
         delegate?.detach()
@@ -203,6 +247,8 @@ class ReactionPopupOverlayView(
         return { dispatcher.unregisterOnBackInvokedCallback(back) }
       }
     }
+    // Without a dispatcher, keys need focus; never take it from a text field.
+    if (rootView.findFocus() == null) requestFocus()
     return {}
   }
 
@@ -240,6 +286,19 @@ class ReactionPopupOverlayView(
     animationFallback = fallback
     postDelayed(fallback, (durationMs * durationScale).toLong() + ANIMATION_END_FALLBACK_MS)
     backdropView.animate().alpha(targetAlpha).setDuration(durationMs).withEndAction { fallback.finish(false) }.start()
+  }
+
+  private fun View.firstView(predicate: (View) -> Boolean): View? {
+    if (visibility != VISIBLE) return null
+    if (predicate(this)) return this
+    if (this is ViewGroup) {
+      for (index in 0 until childCount) getChildAt(index).firstView(predicate)?.let { return it }
+    }
+    return null
+  }
+
+  private fun View.focusForAccessibility() {
+    performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
   }
 
   companion object {
