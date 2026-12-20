@@ -7,6 +7,7 @@ import { ColorfulDemo } from './components/ColorfulDemo';
 import { DarkMinimalDemo } from './components/DarkMinimalDemo';
 import { DualModeDemo } from './components/DualModeDemo';
 import { FacebookStyleDemo } from './components/FacebookStyleDemo';
+import { JsContractDemo } from './components/JsContractDemo';
 import { OverflowScrollDemo } from './components/OverflowScrollDemo';
 import { ThemeToggle } from './components/ThemeToggle';
 
@@ -38,6 +39,7 @@ export default function App() {
           <DarkMinimalDemo dark={dark} />
           <ColorfulDemo dark={dark} />
           <CenteredDemo dark={dark} />
+          <JsContractDemo dark={dark} />
           <ChatInputDemo dark={dark} />
         </ScrollView>
       </SafeAreaView>

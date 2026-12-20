@@ -8,12 +8,14 @@ enum ReactionPopupRequests {
   static func show(
     _ options: [String: Any],
     resolve: @escaping @MainActor ([String: Any]) -> Void,
-    reject: @escaping @MainActor (Error) -> Void
+    reject: @escaping @MainActor (Error) -> Void,
+    opened: @escaping @MainActor () -> Void = {}
   ) {
     let params = Result { try ReactionPopupShowParams(dictionary: options) }
     DispatchQueue.main.async {
       do {
         try ReactionPopupOverlayPresenter.shared.show(params: params.get()) { resolve($0) }
+        opened()
       } catch {
         reject(error)
       }

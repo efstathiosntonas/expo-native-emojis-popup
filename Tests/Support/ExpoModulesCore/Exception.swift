@@ -1,7 +1,9 @@
-open class Exception: Error, @unchecked Sendable {
+open class Exception: Error, CustomStringConvertible, @unchecked Sendable {
   public let code: String
+  public let description: String
 
   public init(name: String, description: String, code: String) {
     self.code = code
+    self.description = description
   }
 }

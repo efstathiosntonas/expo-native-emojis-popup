@@ -5,9 +5,12 @@ export type NativeReactionPopupItem = {
   emoji_name: string;
 };
 
+/** 'above' is an alias of 'auto': above the anchor when it fits, otherwise below. */
 export type NativeReactionPopupPlacement = 'above' | 'below' | 'auto';
 
 export type NativeReactionPopupHaptics = {
+  /** Tick each time a drag moves onto another item. Defaults to false. */
+  onHover?: boolean;
   onOpen?: boolean;
   onPlus?: boolean;
   onSelect?: boolean;
@@ -92,13 +95,14 @@ export type ShowReactionPopupParams = {
   edgePadding?: number;
   plusEnabled?: boolean;
   plusAccessibilityLabel?: string;
+  /** Defaults to 'auto'. 'above' behaves exactly like 'auto'. */
   preferredPlacement?: NativeReactionPopupPlacement;
   haptics?: NativeReactionPopupHaptics;
   animation?: NativeReactionPopupAnimation;
   style?: NativeReactionPopupStyle;
   showLabels?: boolean;
   hideLabelsInSafeArea?: boolean;
-  /** Runs after dispatch. Callback errors are logged and do not change the show promise. */
+  /** Runs once native has presented the popup, never when show() rejects. Callback errors are logged. */
   onOpen?: () => void;
   /** Runs once, with a cancelled dismissal on failure. Callback errors are logged separately. */
   onClose?: (result: NativeReactionPopupCloseResult) => void;
@@ -133,9 +137,17 @@ export type DragDismissEvent = {
   nativeEvent: Record<string, never>;
 };
 
-/** Fired when the user taps (press shorter than the long-press threshold)
- *  while gestureMode="longPressDrag". Use this to open the modal popup
- *  imperatively without relying on Pressable's onPress timing. */
+/** A press shorter than the long-press threshold in longPressDrag mode. */
 export type TapEvent = {
   nativeEvent: Record<string, never>;
+};
+
+/** Native rejected dragParams, so long-press stays off until they are valid. */
+export type DragParamsErrorEvent = {
+  nativeEvent: { code: NativeReactionPopupErrorCode; message: string };
+};
+
+/** The wrapper sets anchorId to its own prop, so it may be omitted here. */
+export type EmojisPopupDragParams = Omit<ShowReactionPopupParams, 'anchorId' | 'onOpen' | 'onClose'> & {
+  anchorId?: string;
 };

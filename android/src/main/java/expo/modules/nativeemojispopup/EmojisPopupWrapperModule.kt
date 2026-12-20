@@ -9,7 +9,7 @@ class EmojisPopupWrapperModule : Module() {
       Name("EmojisPopupWrapper")
 
       View(EmojisPopupWrapper::class) {
-        Events(arrayOf("onDragSelect", "onDragPlus", "onDragDismiss", "onTap"))
+        Events(arrayOf("onDragSelect", "onDragPlus", "onDragDismiss", "onDragParamsError", "onTap"))
 
         Prop("anchorId") { view: EmojisPopupWrapper, anchorId: String ->
           view.anchorId = anchorId

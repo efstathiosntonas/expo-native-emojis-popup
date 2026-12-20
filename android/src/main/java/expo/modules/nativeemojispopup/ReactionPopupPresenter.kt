@@ -47,10 +47,11 @@ object ReactionPopupPresenter {
   suspend fun show(
     activityProvider: () -> Activity?,
     params: ReactionPopupShowParams,
+    onPresented: () -> Unit = {},
   ): Map<String, Any?> = withContext(Dispatchers.Main.immediate) {
     val presentation = prepare(activityProvider(), params)
     suspendCancellableCoroutine { continuation ->
-      present(presentation, continuation)
+      present(presentation, continuation, onPresented)
     }
   }
 
@@ -139,6 +140,7 @@ object ReactionPopupPresenter {
   private fun present(
     presentation: Presentation,
     continuation: CancellableContinuation<Map<String, Any?>>? = null,
+    onPresented: () -> Unit = {},
   ) {
     val overlay = presentation.overlay
     var failure: Throwable? = null
@@ -170,6 +172,7 @@ object ReactionPopupPresenter {
       if (active !== presentation || continuation?.isActive == false) return overlay.dispose()
       haptic(overlay.contentView, presentation.params.haptics.onOpen, HapticFeedbackConstants.LONG_PRESS)
       overlay.animateIn()
+      onPresented()
     } catch (error: Exception) {
       failure = error
       overlay.dispose()

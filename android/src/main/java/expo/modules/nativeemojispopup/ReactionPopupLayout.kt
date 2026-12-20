@@ -415,7 +415,7 @@ class ReactionPopupLayout(
     hoveredTarget = target
     previous?.let { animatePreview(it, active = false) }
     if (target != null) {
-      performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+      if (params.haptics.onHover) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
       // Cancel this button's stagger and settle before the springs take ownership.
       if (entranceTargets.remove(target)) target.animate().cancel()
       target.alpha = 1f

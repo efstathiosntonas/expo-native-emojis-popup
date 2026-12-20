@@ -14,19 +14,36 @@ const loadModule = compileFunction(outputText, ['exports', 'require', 'console']
 function setup(show) {
   const exports = {};
   const errors = [];
-  loadModule(exports, () => ({ requireNativeModule: () => ({ show }) }), {
+  const listeners = new Set();
+  const native = {
+    show: (...args) => show(...args),
+    addListener(name, listener) {
+      const entry = { name, listener };
+      listeners.add(entry);
+      return { remove: () => listeners.delete(entry) };
+    },
+    emit(name, event) {
+      for (const entry of [...listeners]) if (entry.name === name) entry.listener(event);
+    },
+    get listenerCount() {
+      return listeners.size;
+    },
+  };
+  loadModule(exports, () => ({ requireNativeModule: () => native }), {
     error: (_, error) => errors.push(error),
   });
-  return { popup: exports.default, errors };
+  return { popup: exports.default, errors, native };
 }
 
 const params = { anchorId: 'target', items: [{ id: 'a', emoji: '👍', emoji_name: 'Like' }] };
 
 for (const result of [{ type: 'select', id: 'a' }, { type: 'plus' }, { type: 'dismiss' }]) {
-  test(`dispatch, open and close are ordered for ${result.type}`, async () => {
+  test(`dispatch, native open and close are ordered for ${result.type}`, async () => {
     const calls = [];
-    const { popup } = setup(async (nativeParams) => {
+    const { popup, native } = setup(async (nativeParams, requestId) => {
       calls.push(nativeParams);
+      await new Promise(setImmediate);
+      native.emit('onOpen', { requestId });
       return result;
     });
     const pending = popup.show({
@@ -34,20 +51,22 @@ for (const result of [{ type: 'select', id: 'a' }, { type: 'plus' }, { type: 'di
       onOpen: () => calls.push('open'),
       onClose: (value) => calls.push(value),
     });
-    assert.deepEqual(calls, [params, 'open']);
+    assert.deepEqual(calls, [params]);
     assert.equal(await pending, result);
     assert.deepEqual(calls, [params, 'open', { ...result, cancelled: result.type === 'dismiss' }]);
+    assert.equal(native.listenerCount, 0);
   });
 }
 
-test('throwing callbacks preserve a native rejection and deliver one close', async () => {
+test('a rejected show never opens and delivers one close', async () => {
   const failure = Object.assign(new Error('Missing anchor'), { code: 'ANCHOR_NOT_FOUND' });
-  const { popup, errors } = setup(() => Promise.reject(failure));
+  const { popup, errors, native } = setup(() => Promise.reject(failure));
+  const opened = [];
   const closed = [];
   const pending = popup.show({
     ...params,
     onOpen() {
-      throw new Error('open');
+      opened.push('open');
     },
     onClose(value) {
       closed.push(value);
@@ -55,16 +74,72 @@ test('throwing callbacks preserve a native rejection and deliver one close', asy
     },
   });
   await assert.rejects(pending, (error) => error === failure);
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, []);
   assert.deepEqual(closed, [{ type: 'dismiss', cancelled: true }]);
   assert.deepEqual(
     errors.map((error) => error.message),
-    ['open', 'close']
+    ['close']
   );
+  assert.equal(native.listenerCount, 0);
+});
+
+test('a throwing onOpen is logged and keeps the result', async () => {
+  const result = { type: 'plus' };
+  const { popup, errors, native } = setup(async (_, requestId) => {
+    native.emit('onOpen', { requestId });
+    return result;
+  });
+  const pending = popup.show({
+    ...params,
+    onOpen() {
+      throw new Error('open');
+    },
+  });
+  assert.equal(await pending, result);
+  assert.deepEqual(
+    errors.map((error) => error.message),
+    ['open']
+  );
+});
+
+test('each show only opens for its own native request', async () => {
+  const requests = [];
+  const { popup, native } = setup(
+    (_, requestId) => new Promise((resolve) => requests.push({ requestId, resolve }))
+  );
+  const opened = [];
+  const first = popup.show({ ...params, onOpen: () => opened.push('first') });
+  const second = popup.show({ ...params, onOpen: () => opened.push('second') });
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[0].requestId, requests[1].requestId);
+  native.emit('onOpen', { requestId: requests[1].requestId });
+  native.emit('onOpen', { requestId: requests[1].requestId });
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, ['second']);
+  requests.forEach(({ resolve }) => resolve({ type: 'dismiss' }));
+  await Promise.all([first, second]);
+  assert.deepEqual(opened, ['second']);
+  assert.equal(native.listenerCount, 0);
+});
+
+test('without onOpen no request ID or listener is used', async () => {
+  const calls = [];
+  const { popup, native } = setup(async (...args) => {
+    calls.push(args);
+    return { type: 'dismiss' };
+  });
+  await popup.show(params);
+  assert.deepEqual(calls, [[params, null]]);
+  assert.equal(native.listenerCount, 0);
 });
 
 test('async callback rejections are reported separately from successful selection', async () => {
   const result = { type: 'select', id: 'a' };
-  const { popup, errors } = setup(async () => result);
+  const { popup, errors, native } = setup(async (_, requestId) => {
+    native.emit('onOpen', { requestId });
+    return result;
+  });
   const fail = async () => {
     throw new Error('observer');
   };
@@ -74,7 +149,7 @@ test('async callback rejections are reported separately from successful selectio
 });
 
 test('a synchronous dispatch failure closes without an open notification', async () => {
-  const { popup } = setup(() => {
+  const { popup, native } = setup(() => {
     throw new Error('bridge unavailable');
   });
   const calls = [];
@@ -83,4 +158,5 @@ test('a synchronous dispatch failure closes without an open notification', async
     /bridge unavailable/
   );
   assert.deepEqual(calls, [{ type: 'dismiss', cancelled: true }]);
+  assert.equal(native.listenerCount, 0);
 });

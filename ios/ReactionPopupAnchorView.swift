@@ -73,8 +73,10 @@ class ReactionPopupAnchorView: ExpoView {
   let onDragPlus = EventDispatcher()
   let onDragDismiss = EventDispatcher()
   let onTap = EventDispatcher()
+  let onDragParamsError = EventDispatcher()
 
   private var parsedDragParams: ReactionPopupShowParams?
+  private var dragParamsSource: NSDictionary?
   private var longPressGesture: DragPress?
   private var tapGesture: UITapGestureRecognizer?
   private var registeredAnchorId: String?
@@ -99,7 +101,19 @@ class ReactionPopupAnchorView: ExpoView {
   }
 
   func updateDragParams(_ params: [String: Any]?) {
-    parsedDragParams = params.flatMap { try? ReactionPopupShowParams(dictionary: $0) }
+    let source = params.map { NSDictionary(dictionary: $0) }
+    if let source, source == dragParamsSource { return }
+    dragParamsSource = source
+    do {
+      parsedDragParams = try params.map { try ReactionPopupShowParams(dictionary: $0) }
+    } catch {
+      parsedDragParams = nil
+      let coded = error as? EmojisPopupError
+      onDragParamsError([
+        "code": coded?.code ?? EmojisPopupErrorCode.invalidParams.rawValue,
+        "message": coded?.description ?? String(describing: error)
+      ])
+    }
     if parsedDragParams == nil {
       cancelDrag()
     }
