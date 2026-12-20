@@ -6,15 +6,30 @@ public class ExpoNativeEmojisPopupModule: Module {
 
     Events("onOpen")
 
-    AsyncFunction("show") { (params: [String: Any], requestId: String?, promise: Promise) in
-      ReactionPopupRequests.show(params, resolve: promise.resolve, reject: promise.reject, opened: { [weak self] in
-        guard let requestId else { return }
-        self?.sendEvent("onOpen", ["requestId": requestId])
-      })
-    }.runOnQueue(ReactionPopupRequests.queue)
+    OnCreate {
+      DispatchQueue.main.async {
+        ReactionPopupKeyboard.startTracking()
+      }
+    }
+
+    AsyncFunction("show") { (options: [String: Any], requestId: String?, promise: Promise) in
+      MainActor.assumeIsolated {
+        do {
+          try ReactionPopupOverlayPresenter.shared.show(options: options, opened: { [weak self] in
+            guard let requestId else { return }
+            self?.sendEvent("onOpen", ["requestId": requestId])
+          }) { promise.resolve($0) }
+        } catch {
+          promise.reject(error)
+        }
+      }
+    }.runOnQueue(.main)
 
     AsyncFunction("dismiss") { (promise: Promise) in
-      ReactionPopupRequests.dismiss { promise.resolve() }
-    }.runOnQueue(ReactionPopupRequests.queue)
+      MainActor.assumeIsolated {
+        ReactionPopupOverlayPresenter.shared.dismiss()
+        promise.resolve()
+      }
+    }.runOnQueue(.main)
   }
 }

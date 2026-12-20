@@ -206,13 +206,15 @@ final class ReactionPopupPresenterTests: XCTestCase {
       let f = Fixture()
       defer { f.close() }
       let anchor = f.anchor
-      anchor.pendingGestureProps = [.mode("longPressDrag"), .params(f.dictionary())]
+      anchor.pendingGestureMode = "longPressDrag"
+      anchor.pendingDragParams = .some(f.dictionary())
       anchor.applyGestureProps()
       anchor.beginDrag(with: try f.params(), touch: nil)
       let overlay = try f.overlay()
       var dismissals = 0
       anchor.onDragDismiss.onEventSent = { _ in dismissals += 1 }
-      anchor.pendingGestureProps = [.params(nil), .mode("none")]
+      anchor.pendingDragParams = .some(nil)
+      anchor.pendingGestureMode = "none"
       if rebind { anchor.anchorId = "second" }
       anchor.applyGestureProps()
       overlay.removeFromSuperview()
@@ -221,45 +223,27 @@ final class ReactionPopupPresenterTests: XCTestCase {
   }
 
   @MainActor
-  func testImperativeRequestsKeepFailuresAndDismissalInOrder() async {
+  func testImperativeRequestsKeepFailuresAndDismissalInOrder() throws {
     let f = Fixture()
     defer { f.close() }
-    let rejected = expectation(description: "Malformed replacement leaves the first popup visible")
-    let dismissed = expectation(description: "Dismiss runs on the main queue")
-    let settled = expectation(description: "Show resolves after removal")
-    let options = f.dictionary()
-    ReactionPopupRequests.queue.async {
-      XCTAssertFalse(Thread.isMainThread)
-      ReactionPopupRequests.show(options) { result in
-        XCTAssertEqual(result["type"] as? String, "dismiss")
-        XCTAssertFalse(f.window.subviews.contains { $0 is ReactionPopupOverlayView && $0.window != nil })
-        settled.fulfill()
-      } reject: { error in
-        XCTFail("First popup failed: \(error)")
-      }
+    var settled: [String] = []
+    try f.presenter.show(params: ReactionPopupShowParams(dictionary: f.dictionary())) { result in
+      XCTAssertEqual(result["type"] as? String, "dismiss")
+      XCTAssertFalse(f.window.subviews.contains { $0 is ReactionPopupOverlayView && $0.window != nil })
+      settled.append(result["type"] as? String ?? "")
     }
-    ReactionPopupRequests.queue.async {
-      ReactionPopupRequests.show(["anchorId": "missing", "items": []]) { _ in
-        XCTFail("Malformed options should fail before anchor lookup")
-      } reject: { error in
-        XCTAssertEqual((error as? EmojisPopupError)?.code, "EMPTY_ITEMS")
-        let overlay = f.window.subviews.last as? ReactionPopupOverlayView
-        XCTAssertEqual(overlay?.params.items.first?.id, "one")
-        XCTAssertEqual(overlay?.trayView.isUserInteractionEnabled, true)
-        rejected.fulfill()
-      }
+    // Malformed options fail before anchor lookup and leave the first popup visible.
+    XCTAssertThrowsError(try ReactionPopupShowParams(dictionary: ["anchorId": "missing", "items": []])) {
+      XCTAssertEqual(($0 as? EmojisPopupError)?.code, "EMPTY_ITEMS")
     }
-    ReactionPopupRequests.queue.async {
-      ReactionPopupRequests.dismiss {
-        XCTAssertTrue(Thread.isMainThread)
-        if let overlay = f.window.subviews.last as? ReactionPopupOverlayView {
-          XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
-          overlay.removeFromSuperview()
-        }
-        dismissed.fulfill()
-      }
-    }
-    await fulfillment(of: [rejected, dismissed, settled], timeout: 2)
+    let overlay = try f.overlay()
+    XCTAssertEqual(overlay.params.items.first?.id, "one")
+    XCTAssertEqual(overlay.trayView.isUserInteractionEnabled, true)
+    f.presenter.dismiss()
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertTrue(settled.isEmpty)
+    overlay.removeFromSuperview()
+    XCTAssertEqual(settled, ["dismiss"])
   }
 
   @MainActor

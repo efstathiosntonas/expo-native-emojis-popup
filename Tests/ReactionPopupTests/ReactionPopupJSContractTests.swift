@@ -79,7 +79,7 @@ final class ReactionPopupJSContractTests: XCTestCase {
   }
 
   @MainActor
-  func testImperativeOpenIsReportedOnlyAfterPresentation() async {
+  func testImperativeOpenIsReportedOnlyAfterPresentation() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     window.isHidden = false
     let anchor = ReactionPopupAnchorView(frame: CGRect(x: 120, y: 400, width: 80, height: 40))
@@ -89,22 +89,18 @@ final class ReactionPopupJSContractTests: XCTestCase {
       window.subviews.compactMap { $0 as? ReactionPopupOverlayView }.forEach { $0.removeFromSuperview() }
       window.isHidden = true
     }
-    let opened = expectation(description: "Open follows presentation")
-    let rejected = expectation(description: "A missing anchor rejects")
-    let valid = options()
-    let missing = options(["anchorId": "missing"])
-    ReactionPopupRequests.queue.async {
-      ReactionPopupRequests.show(valid, resolve: { _ in }, reject: { XCTFail("\($0)") }, opened: {
-        XCTAssertTrue(window.subviews.contains { $0 is ReactionPopupOverlayView })
-        opened.fulfill()
-      })
-      ReactionPopupRequests.show(missing, resolve: { _ in XCTFail("Missing anchor resolved") }, reject: {
-        XCTAssertEqual(($0 as? EmojisPopupError)?.code, "ANCHOR_NOT_FOUND")
-        rejected.fulfill()
-      }, opened: {
-        XCTFail("A rejected request reported open")
-      })
+    let presenter = ReactionPopupOverlayPresenter.shared
+    var events: [String] = []
+    try presenter.show(options: options(), opened: {
+      XCTAssertTrue(window.subviews.contains { $0 is ReactionPopupOverlayView })
+      events.append("opened")
+    }) { _ in }
+    XCTAssertThrowsError(try presenter.show(options: options(["anchorId": "missing"]), opened: {
+      XCTFail("A rejected request reported open")
+    }) { _ in XCTFail("Missing anchor resolved") }) {
+      XCTAssertEqual(($0 as? EmojisPopupError)?.code, "ANCHOR_NOT_FOUND")
+      events.append("rejected")
     }
-    await fulfillment(of: [opened, rejected], timeout: 2, enforceOrder: true)
+    XCTAssertEqual(events, ["opened", "rejected"])
   }
 }

@@ -30,6 +30,16 @@ final class ReactionPopupOverlayPresenter {
     _ = try present(params: params, anchor: anchor, completion: .imperative(completion))
   }
 
+  // Reports open only once the popup is on screen; failures throw before it.
+  func show(
+    options: [String: Any],
+    opened: () -> Void,
+    completion: @escaping ([String: Any]) -> Void
+  ) throws {
+    try show(params: ReactionPopupShowParams(dictionary: options), completion: completion)
+    opened()
+  }
+
   func showForDrag(
     params: ReactionPopupShowParams,
     from anchor: ReactionPopupAnchorView,
@@ -75,6 +85,10 @@ final class ReactionPopupOverlayPresenter {
       onHostLost: { [weak self] in
         guard let self, self.active?.id == id else { return }
         self.finish(animated: false)
+      },
+      onEscape: { [weak self] in
+        guard let self, self.active?.id == id else { return }
+        self.finish()
       }
     )
     if case .imperative = completion {
@@ -123,16 +137,6 @@ final class ReactionPopupOverlayPresenter {
   func anchorWillRebind(_ anchor: ReactionPopupAnchorView) {
     guard active?.overlay.anchor === anchor else { return }
     finish(animated: false)
-  }
-
-  func anchorDidDetach(_ anchor: ReactionPopupAnchorView) {
-    guard let session = active, session.overlay.anchor === anchor else { return }
-    // UIKit can remove and reinsert a row in one update. Keep its event dispatcher
-    // alive until the move completes, then close only the original presentation.
-    DispatchQueue.main.async { [weak self] in
-      guard self?.active?.id == session.id, anchor.window !== session.overlay.window else { return }
-      self?.finish(animated: false)
-    }
   }
 
   private func finish(animated: Bool = true, action: Action? = nil) {

@@ -7,12 +7,14 @@ final class ReactionPopupOverlayView: UIView {
   let trayView: ReactionPopupContentView
   private let backdropButton = UIButton(type: .custom)
   private let onHostLost: () -> Void
+  private let onEscape: () -> Void
   private(set) var isDragging = true
   private var hasOpened = false
-  private var isClosing = false
+  private(set) var isClosing = false
   private let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
   private var entranceWorkItem: DispatchWorkItem?
-  private var geometryLink: CADisplayLink?
+  private var hostObserver: CFRunLoopObserver?
+  private(set) var hostCheckCount = 0
   private var lastAvailableBounds: CGRect?
   private var dismissalCompletion: (() -> Void)?
 
@@ -20,11 +22,13 @@ final class ReactionPopupOverlayView: UIView {
     params: ReactionPopupShowParams,
     anchor: ReactionPopupAnchorView,
     onAction: @escaping (ReactionPopupContentView.Action?) -> Void,
-    onHostLost: @escaping () -> Void
+    onHostLost: @escaping () -> Void,
+    onEscape: @escaping () -> Void
   ) {
     self.params = params
     self.anchor = anchor
     self.onHostLost = onHostLost
+    self.onEscape = onEscape
     trayView = ReactionPopupContentView(params: params) { onAction($0) }
 
     super.init(frame: .zero)
@@ -54,9 +58,19 @@ final class ReactionPopupOverlayView: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
+  override func willMove(toWindow newWindow: UIWindow?) {
+    super.willMove(toWindow: newWindow)
+    guard newWindow == nil, let window else { return }
+    let replaced = window.subviews.contains { $0 !== self && ($0 as? ReactionPopupOverlayView)?.isClosing == false }
+    if !replaced {
+      Self.announce(.screenChanged, anchor?.window === window ? anchor : nil)
+    }
+  }
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
     guard window == nil else { return }
+    stopTrackingHost()
     if !isClosing {
       onHostLost()
     }
@@ -75,12 +89,17 @@ final class ReactionPopupOverlayView: UIView {
     setNeedsLayout()
     layoutIfNeeded()
 
-    // An ancestor scroll or transform can move the anchor without laying out
-    // this window-level sibling. Track only while the popup is on screen.
-    let link = CADisplayLink(target: self, selector: #selector(checkHost(_:)))
-    link.preferredFramesPerSecond = 30
-    link.add(to: .main, forMode: .common)
-    geometryLink = link
+    // Re-check the anchor after each main run loop pass, before Core Animation commits.
+    let observer = CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_000
+    ) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.checkHost(nil) }
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    hostObserver = observer
+    if let window, Self.focusedResponder(in: window) == nil {
+      becomeFirstResponder()
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(checkHost(_:)), name: UIWindow.didBecomeHiddenNotification, object: window
     )
@@ -130,15 +149,16 @@ final class ReactionPopupOverlayView: UIView {
     guard hasOpened, !isDragging, !isClosing else { return }
     backdropButton.isUserInteractionEnabled = params.dismissOnBackdropPress
     backdropButton.isAccessibilityElement = params.dismissOnBackdropPress
-    UIAccessibility.post(notification: .screenChanged, argument: trayView)
+    Self.announce(.screenChanged, trayView)
   }
 
   func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
     isClosing = true
     dismissalCompletion = completion
-    geometryLink?.invalidate()
-    geometryLink = nil
-    NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeHiddenNotification, object: nil)
+    stopTrackingHost()
+    if isFirstResponder {
+      resignFirstResponder()
+    }
     entranceWorkItem?.cancel()
     entranceWorkItem = nil
     accessibilityElementsHidden = true
@@ -174,8 +194,57 @@ final class ReactionPopupOverlayView: UIView {
     completion?()
   }
 
+  static var announce: (UIAccessibility.Notification, Any?) -> Void = {
+    UIAccessibility.post(notification: $0, argument: $1)
+  }
+
+  override var canBecomeFirstResponder: Bool { !isClosing }
+
+  override var keyCommands: [UIKeyCommand]? {
+    let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escapePressed))
+    escape.wantsPriorityOverSystemBehavior = true
+    return [escape]
+  }
+
+  @objc private func escapePressed() {
+    _ = accessibilityPerformEscape()
+  }
+
+  // Escape always closes, like Android Back, even when the backdrop does not.
+  override func accessibilityPerformEscape() -> Bool {
+    guard !isClosing else { return false }
+    onEscape()
+    return true
+  }
+
+  private static func focusedResponder(in view: UIView) -> UIView? {
+    if view.isFirstResponder { return view }
+    for child in view.subviews {
+      if let found = focusedResponder(in: child) { return found }
+    }
+    return nil
+  }
+
+  private func stopTrackingHost() {
+    if let hostObserver {
+      CFRunLoopObserverInvalidate(hostObserver)
+    }
+    hostObserver = nil
+    NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeHiddenNotification, object: nil)
+  }
+
   static func availableBounds(in window: UIWindow, params: ReactionPopupShowParams) -> CGRect? {
     let safe = window.bounds.inset(by: window.safeAreaInsets)
+    if let keyboard = ReactionPopupKeyboard.shared.frame(in: window) {
+      var above = safe
+      above.size.height = max(0, min(safe.maxY, keyboard.minY) - safe.minY)
+      // Too little room above the keyboard: fall back to the safe area.
+      if let area = paddedArea(above, params: params) { return area }
+    }
+    return paddedArea(safe, params: params)
+  }
+
+  private static func paddedArea(_ safe: CGRect, params: ReactionPopupShowParams) -> CGRect? {
     let style = params.style
     guard safe.size.width - 2 * params.edgePadding >= style.itemSize + 2 * style.paddingHorizontal,
           safe.size.height - 2 * params.edgePadding >= style.itemSize + 2 * style.paddingVertical else {
@@ -184,7 +253,10 @@ final class ReactionPopupOverlayView: UIView {
     return safe.insetBy(dx: params.edgePadding, dy: params.edgePadding)
   }
 
-  @objc private func checkHost(_ sender: Any) {
+  @objc func checkHost(_ sender: Any?) {
+    guard !isClosing else { return }
+    hostCheckCount += 1
+    window?.layoutIfNeeded()
     if !isClosing && !updateGeometry() {
       onHostLost()
     }
@@ -194,7 +266,7 @@ final class ReactionPopupOverlayView: UIView {
   private func updateGeometry() -> Bool {
     guard let window, !window.isHidden,
           let anchor, anchor.anchorId == params.anchorId,
-          let anchorFrame = anchor.measurableFrame(in: window),
+          let anchorFrame = anchor.measurableFrame(in: window, checkingAlpha: false),
           let area = Self.availableBounds(in: window, params: params) else { return false }
     let frame = resolvedTrayFrame(anchorFrame: anchorFrame, area: area)
     let center = convert(CGPoint(x: frame.midX, y: frame.midY), from: window)

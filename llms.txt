@@ -441,7 +441,7 @@ if (result.type === 'plus') {
 - Hover labels auto-position above the scaled emoji using emojiFontSize for tight spacing
 - Hover labels are hidden when they would overlap the safe area/notch (e.g., when the popup is near the top of the screen); controlled by `hideLabelsInSafeArea` (default: true)
 - Safe area aware positioning -- popup avoids notches and system bars
-- Backdrop tap dismisses by default (configurable via `dismissOnBackdropPress`)
+- Backdrop tap dismisses by default (configurable via `dismissOnBackdropPress`); Android Back, the Escape key and the VoiceOver escape gesture always dismiss
 - Drag release outside popup stays open and converts to tap mode by default (configurable via `dismissOnDragOut`)
 - Items overflow horizontally via native scroll view when they exceed the popup width (capped to screen minus `edgePadding`); content is clipped to the tray. Tap mode finger-scrolls the row; `longPressDrag` auto-scrolls when the finger reaches either edge so every emoji stays reachable
 - `onOpen` fires once native has presented the popup; it never fires when `show()` rejects
