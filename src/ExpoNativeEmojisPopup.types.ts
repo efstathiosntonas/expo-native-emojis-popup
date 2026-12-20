@@ -148,6 +148,9 @@ export type DragParamsErrorEvent = {
 };
 
 /** The wrapper sets anchorId to its own prop, so it may be omitted here. */
-export type EmojisPopupDragParams = Omit<ShowReactionPopupParams, 'anchorId' | 'onOpen' | 'onClose'> & {
+export type EmojisPopupDragParams = Omit<
+  ShowReactionPopupParams,
+  'anchorId' | 'onOpen' | 'onClose'
+> & {
   anchorId?: string;
 };
