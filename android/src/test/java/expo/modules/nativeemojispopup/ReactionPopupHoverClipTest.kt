@@ -20,6 +20,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
@@ -33,6 +35,7 @@ class ReactionPopupHoverClipTest {
 
   @After
   fun tearDown() {
+    ShadowChoreographer.setPaused(false)
     tray?.clearHover()
     advance(1200)
     controller.pause().stop().destroy()
@@ -75,6 +78,12 @@ class ReactionPopupHoverClipTest {
     return layout
   }
 
+  // A paused choreographer draws one frame per clock step.
+  private fun stepFrames() {
+    ShadowChoreographer.setPaused(true)
+    ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+  }
+
   private fun scroll(layout: ReactionPopupLayout) = layout.getChildAt(0) as HorizontalScrollView
   private fun row(layout: ReactionPopupLayout) = scroll(layout).getChildAt(0) as ViewGroup
 
@@ -105,11 +114,46 @@ class ReactionPopupHoverClipTest {
     assertEquals(Color.GREEN, pixel(layout, width + 6))
   }
 
+  @Test fun anEdgeItemStaysWholeWhileItSpringsBackAfterHoverMoves() {
+    val layout = mount(count = 3, maxWidth = 380)
+    hover(layout, row(layout).getChildAt(0))
+    val next = row(layout).getChildAt(1)
+    val origin = IntArray(2)
+    next.getLocationOnScreen(origin)
+    stepFrames()
+    layout.updateHover(origin[0] + next.width / 2f, origin[1] + next.height / 2f)
+    advance(16)
+    assertEquals(Color.RED, pixel(layout, -6))
+    advance(1500)
+    assertEquals(Color.BLUE, pixel(layout, -6))
+  }
+
+  @Test fun aReleasedEdgeItemStaysWholeWhileItSpringsBack() {
+    val layout = mount(count = 3, maxWidth = 380)
+    val width = scroll(layout).width
+    hover(layout, row(layout).getChildAt(3))
+    stepFrames()
+    layout.clearHover()
+    advance(16)
+    assertEquals(Color.GREEN, pixel(layout, width + 6))
+    advance(1500)
+    assertEquals(Color.BLUE, pixel(layout, width + 6))
+  }
+
   @Test fun rtlHoveredPlusDrawsPastTheLeftEdge() {
     val layout = mount(count = 3, maxWidth = 380, rtl = true)
     val plus = row(layout).getChildAt(3)
     hover(layout, plus)
     assertEquals(Color.GREEN, pixel(layout, -6))
+  }
+
+  @Test fun aRaisedItemFadesOutWithoutALayerThatCropsIt() {
+    val layout = mount(count = 3, maxWidth = 380)
+    assertEquals(true, layout.hasOverlappingRendering())
+    hover(layout, row(layout).getChildAt(3))
+    layout.clearHover()
+    layout.animateOut()
+    assertEquals(false, layout.hasOverlappingRendering())
   }
 
   @Test fun onlyTheHoveredItemEscapesAScrolledOverflowingTray() {

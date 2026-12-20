@@ -153,8 +153,17 @@ class ReactionPopupLayout(
     }
   }
 
+  // Fading through a layer crops to the tray's bounds and would cut off a raised item.
+  private var fadeWithoutLayer = false
+
+  override fun hasOverlappingRendering(): Boolean = !fadeWithoutLayer
+
   fun animateIn() {
     animate().cancel()
+    if (fadeWithoutLayer) {
+      fadeWithoutLayer = false
+      invalidate()
+    }
     val enabled = popupAnimationsEnabled()
     if (!enabled || params.animation.openDurationMs == 0L) {
       alpha = 1f
@@ -209,6 +218,8 @@ class ReactionPopupLayout(
 
   fun animateOut() {
     cancelAnimations()
+    fadeWithoutLayer = row.hasRaised
+    if (fadeWithoutLayer) invalidate()
     if (popupAnimationsEnabled()) {
       animate().alpha(0f).setDuration(150L).start()
     } else {
@@ -448,8 +459,6 @@ class ReactionPopupLayout(
     if (hoveredTarget === target) return
     val previous = hoveredTarget
     hoveredTarget = target
-    row.lifted = target
-    scrollView.invalidate()
     previous?.let { animatePreview(it, active = false) }
     if (target != null) {
       if (params.haptics.onHover) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -466,7 +475,7 @@ class ReactionPopupLayout(
     val lift = if (active) -dp(params.style.hoverTranslationY).toFloat() else 0f
     if (!popupAnimationsEnabled()) {
       previews[button]?.cancel()
-      button.translationZ = if (active) 2f else 0f
+      row.raise(button, if (active) 2f else 0f)
       button.scaleX = scale
       button.scaleY = scale
       button.translationY = lift
@@ -474,7 +483,7 @@ class ReactionPopupLayout(
     }
 
     // A returning button draws behind the current preview, above resting siblings.
-    button.translationZ = if (active) 2f else 1f
+    row.raise(button, if (active) 2f else 1f)
     previews.getOrPut(button) { PreviewSprings(button) }.animateTo(scale, lift, active)
   }
 
@@ -484,7 +493,7 @@ class ReactionPopupLayout(
         SpringAnimation(button, property).apply {
           spring = SpringForce()
           addEndListener { _, cancelled, _, _ ->
-            if (!cancelled && !isRunning && button !== hoveredTarget) button.translationZ = 0f
+            if (!cancelled && !isRunning && button !== hoveredTarget) row.raise(button, 0f)
           }
         }
       }
@@ -646,21 +655,27 @@ private class ReactionButton(context: Context, val action: ReactionAction) : Tex
   }
 }
 
-// Draws every item except the lifted one, which the scroll view draws past its clip.
+// Draws resting items; raised ones (hovered or springing back) are drawn past the clip by the scroll view.
 private class PreviewRow(context: Context) : LinearLayout(context) {
-  var lifted: View? = null
-    set(value) {
-      if (field === value) return
-      field = value
-      invalidate()
-    }
+  val hasRaised: Boolean
+    get() = (0 until childCount).any { getChildAt(it).translationZ > 0f }
+
+  // A Z change alone doesn't re-record either display list, so redraw both.
+  fun raise(child: View, z: Float) {
+    if (child.translationZ == z) return
+    child.translationZ = z
+    invalidate()
+    (parent as? View)?.invalidate()
+  }
 
   override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
-    if (child === lifted) false else super.drawChild(canvas, child, drawingTime)
+    if (child.translationZ > 0f) false else super.drawChild(canvas, child, drawingTime)
 
-  fun drawLifted(canvas: Canvas, drawingTime: Long) {
-    val child = lifted ?: return
-    if (child.parent === this && child.visibility == VISIBLE) super.drawChild(canvas, child, drawingTime)
+  fun drawRaised(canvas: Canvas, drawingTime: Long) {
+    (0 until childCount).map(::getChildAt)
+      .filter { it.translationZ > 0f && it.visibility == VISIBLE }
+      .sortedBy { it.translationZ }
+      .forEach { super.drawChild(canvas, it, drawingTime) }
   }
 }
 
@@ -676,13 +691,13 @@ private class LiftClippingScrollView(
     super.dispatchDraw(canvas)
     canvas.restoreToCount(save)
 
-    // Only the hovered item may extend past the tray's sides while it is scaled and lifted.
+    // Only raised items may extend past the tray's sides while they are scaled and lifted.
     val row = getChildAt(0) as? PreviewRow ?: return
-    if (row.lifted == null || row.visibility != VISIBLE) return
+    if (!row.hasRaised || row.visibility != VISIBLE) return
     val lifted = canvas.save()
     canvas.clipRect(-Float.MAX_VALUE / 2f, top, Float.MAX_VALUE / 2f, bottom)
     canvas.translate(row.left.toFloat() - row.scrollX, row.top.toFloat() - row.scrollY)
-    row.drawLifted(canvas, drawingTime)
+    row.drawRaised(canvas, drawingTime)
     canvas.restoreToCount(lifted)
   }
 }
