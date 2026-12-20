@@ -1,0 +1,122 @@
+version: 3
+# Gesture coordinates are for a 360dp-wide 720x1280 emulator (Hiki_Unicode_JS_2GB_API33).
+requires:
+  platform: android
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: overflow-scroll-trigger
+      timeout: 30000
+  - assert:
+      visible:
+        text:
+          equals: No selection yet
+        id: overflow-scroll-result
+  # Overflowing tray: hold at the right edge until it auto-scrolls to the plus, which must draw past the side.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.5
+          y: 0.517
+        - type: Move
+          x: 0.5
+          y: 0.516
+          delayMs: 700
+        - type: Move
+          x: 0.7
+          y: 0.46
+          delayMs: 70
+        - type: Move
+          x: 0.925
+          y: 0.42
+          delayMs: 90
+        - type: Move
+          x: 0.925
+          y: 0.42
+          delayMs: 2600
+        - type: Up
+          x: 0.925
+          y: 0.42
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          equals: Plus tapped (drag)
+        id: overflow-scroll-result
+  - scroll-to:
+      target:
+        id: edge-hover-trigger
+      direction: down
+  # Edge Hover is the last card, so scroll to the end to open its tray at the same place on every run.
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - tool: gesture-swipe
+    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Tray that fits: hover the plus at the right edge, then release on it.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.5
+          y: 0.674
+        - type: Move
+          x: 0.5
+          y: 0.673
+          delayMs: 700
+        - type: Move
+          x: 0.7
+          y: 0.63
+          delayMs: 70
+        - type: Move
+          x: 0.833
+          y: 0.578
+          delayMs: 90
+        - type: Move
+          x: 0.833
+          y: 0.578
+          delayMs: 1500
+        - type: Up
+          x: 0.833
+          y: 0.578
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          equals: Plus tapped (drag)
+        id: edge-hover-result
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Tray that fits: hover the first item at the left edge, then release on it.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.5
+          y: 0.674
+        - type: Move
+          x: 0.5
+          y: 0.673
+          delayMs: 700
+        - type: Move
+          x: 0.3
+          y: 0.63
+          delayMs: 70
+        - type: Move
+          x: 0.167
+          y: 0.578
+          delayMs: 90
+        - type: Move
+          x: 0.167
+          y: 0.578
+          delayMs: 1500
+        - type: Up
+          x: 0.167
+          y: 0.578
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          matches: Like \(drag\)$
+        id: edge-hover-result

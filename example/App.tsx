@@ -5,6 +5,7 @@ import { CenteredDemo } from './components/CenteredDemo';
 import { ColorfulDemo } from './components/ColorfulDemo';
 import { DarkMinimalDemo } from './components/DarkMinimalDemo';
 import { DualModeDemo } from './components/DualModeDemo';
+import { EdgeHoverDemo } from './components/EdgeHoverDemo';
 import { FacebookStyleDemo } from './components/FacebookStyleDemo';
 import { InputDemo } from './components/InputDemo';
 import { JsContractDemo } from './components/JsContractDemo';
@@ -46,6 +47,7 @@ export default function App() {
           <InputDemo dark={dark} />
           <TrayRenderingDemo dark={dark} />
           <AndroidTrayRenderingDemo dark={dark} />
+          <EdgeHoverDemo dark={dark} />
         </ScrollView>
       </SafeAreaView>
     </SafeAreaProvider>
