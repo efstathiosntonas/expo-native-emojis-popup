@@ -11,10 +11,38 @@ const ITEMS: NativeReactionPopupItem[] = [
 ];
 
 const PARAMS = { items: ITEMS, plusAccessibilityLabel: 'More reactions', plusEnabled: true };
+// Tight padding puts the hovered chip past the tray sides.
+const EDGE_STYLE = {
+  itemBackgroundColor: '#3A3B3C',
+  paddingHorizontal: 2,
+  plusBackgroundColor: '#5A5B5C',
+};
+const EDGE_PARAMS = { ...PARAMS, style: EDGE_STYLE };
+const COMPACT_PARAMS = { ...EDGE_PARAMS, items: ITEMS.slice(0, 3) };
 
 export function TrayRenderingDemo({ dark }: { dark: boolean }) {
   return (
     <>
+      <DemoCard
+        dark={dark}
+        description="Every item with tight padding, so the tray scrolls and edge chips lift past its sides."
+        id="tray-edge"
+        mode="both"
+        params={EDGE_PARAMS}
+        title="Edge Hover Tray"
+        triggerColor="#6B3FA0"
+        triggerLabel="Edge Hover Tray"
+      />
+      <DemoCard
+        dark={dark}
+        description="Three items and the plus button fit without scrolling."
+        id="tray-compact"
+        mode="both"
+        params={COMPACT_PARAMS}
+        title="Compact Tray"
+        triggerColor="#2B5F8E"
+        triggerLabel="Compact Tray"
+      />
       <DemoCard
         dark={dark}
         description="Default style, text-style glyphs and a long label on the edge item."

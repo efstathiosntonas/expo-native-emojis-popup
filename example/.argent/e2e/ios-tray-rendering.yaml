@@ -10,6 +10,11 @@ steps:
       target:
         id: tray-rtl-trigger
       direction: down
+  # Pin the layout to the end of the list; gesture points below assume it.
+  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
+  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - assert: { visible: { id: tray-rtl-result } }
   - echo: LTR tray - identifiers are item ids and taps select
   - tap:
       id: tray-ltr-trigger
