@@ -238,9 +238,12 @@ final class ReactionPopupPresenterTests: XCTestCase {
     }
     let overlay = try f.overlay()
     XCTAssertEqual(overlay.params.items.first?.id, "one")
-    XCTAssertEqual(overlay.trayView.isUserInteractionEnabled, true)
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertTrue(overlay.acceptsTaps)
+    XCTAssertEqual(overlay.trayView.isUserInteractionEnabled, overlay.hasOpened)
     f.presenter.dismiss()
     XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertFalse(overlay.acceptsTaps)
     XCTAssertTrue(settled.isEmpty)
     overlay.removeFromSuperview()
     XCTAssertEqual(settled, ["dismiss"])
@@ -453,5 +456,71 @@ final class ReactionPopupPresenterTests: XCTestCase {
     next.layoutIfNeeded()
     XCTAssertEqual(next.trayView.center.x, f.anchor.center.x)
     XCTAssertEqual(next.trayView.frame.minY, f.anchor.frame.maxY + 8)
+  }
+
+  @MainActor
+  private func waitForTapMode(_ tray: UIView) async throws {
+    let deadline = Date().addingTimeInterval(2)
+    while !tray.isUserInteractionEnabled && Date() < deadline {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+  }
+
+  @MainActor
+  func testTapsWaitForTheOpenAnimationAndEntranceStartsInLayerTime() async throws {
+    try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "Reduce Motion has no entrance")
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items, "animation": ["openDurationMs": 200]])
+    var results: [String] = []
+    try f.presenter.show(params: params) { results.append($0["type"] as? String ?? "") }
+    let overlay = try f.overlay()
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertTrue(overlay.acceptsTaps)
+    XCTAssertFalse(overlay.hasOpened)
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    let group = try XCTUnwrap(f.button().layer.animation(forKey: "reactionButton") as? CAAnimationGroup)
+    XCTAssertEqual(try XCTUnwrap(group.animations?.first?.beginTime), 0.07, accuracy: 0.001)
+
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.hasOpened)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertTrue(results.isEmpty)
+  }
+
+  @MainActor
+  func testDragHoversBeforeTheTrayOpensAndConvertsToTapsAfterIt() async throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items, "animation": ["openDurationMs": 200]])
+    var events: [ReactionPopupContentView.Action?] = []
+    let id = try f.presenter.showForDrag(params: params, from: f.anchor) { events.append($0) }
+    let overlay = try f.overlay()
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    f.presenter.updateDragPosition(id, windowPoint: overlay.trayView.center)
+    XCTAssertEqual(overlay.trayView.hoveredAction, .select("2"))
+    f.presenter.endDrag(id, windowPoint: .zero)
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertTrue(events.isEmpty)
+  }
+
+  @MainActor
+  func testRightToLeftAnchorMirrorsTheTray() throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    f.anchor.semanticContentAttribute = .forceRightToLeft
+    try f.presenter.show(params: f.params(overrides: ["items": items, "plusEnabled": true])) { _ in }
+    let tray = try f.overlay().trayView
+    let buttons = tray.subviews.flatMap(\.subviews).flatMap(\.subviews).compactMap { $0 as? UIButton }
+    let x = Dictionary(uniqueKeysWithValues: buttons.map { ($0.accessibilityIdentifier ?? "", $0.center.x) })
+    let ordered = ["emojis-popup-plus", "3", "2", "1"].compactMap { x[$0] }
+    XCTAssertEqual(ordered.count, 4)
+    XCTAssertEqual(ordered, ordered.sorted())
   }
 }
