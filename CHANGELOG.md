@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.2.0](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.5...v1.2.0) (2026-12-20)
+
+### Features
+
+* New `haptics.onHover` option plays a tick each time a drag moves onto another item. It is off by default. ([#20](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/20))
+* New `onDragParamsError` prop on `EmojisPopup` reports invalid `dragParams` with the same `{ code, message }` as `show()` rejections. Without a handler, development builds log a warning. ([#20](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/20))
+* `EmojisPopup` now passes its `anchorId` into `dragParams`, so you no longer need to repeat it there. ([#20](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/20))
+
+### Bug Fixes
+
+* `onOpen` now runs after the popup is on screen, and it never runs when `show()` rejects. ([#20](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/20))
+* Hovered items at the edge of a scrolling tray are no longer clipped. ([#17](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/17), [#19](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/19))
+* Default colours now contrast with the tray background, the hover label stays inside the safe area, and the tray mirrors for right-to-left languages on both platforms. ([#17](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/17), [#19](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/19))
+* On iOS, Escape and the VoiceOver escape gesture dismiss the tray, and VoiceOver focus returns to the anchor. The tray stays clear of the keyboard, ignores taps until it has opened, and no longer polls 30 times a second while idle. ([#17](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/17), [#18](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/18), [#23](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/23))
+* On Android, emoji size no longer scales with the system font size. Elevation, strokes, open timing and edge auto-scroll speed now match iOS. ([#19](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/19))
+* On Android, an open tray no longer takes focus from a text field, and Back and Escape still dismiss it. TalkBack treats the tray as a modal. The tray stays clear of the keyboard, a hold allows 20dp of drift as on iOS, a second finger cannot open a second tray, and a long press right after a tray closes opens a new one. ([#21](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/21))
+
+### Example
+
+* New demos and e2e flows for tray rendering, edge hover, right-to-left layout, font scale and chat input. ([#17](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/17), [#19](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/19), [#21](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/21), [#22](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/22), [#23](https://github.com/efstathiosntonas/expo-native-emojis-popup/pull/23))
+
+### Upgrading
+
+Rebuild your iOS and Android apps to pick up the native fixes. Three behaviour changes:
+
+* `onOpen` runs slightly later, once the popup is on screen.
+* The hover haptic is now off by default. Set `haptics: { onHover: true }` to keep it.
+* Invalid `dragParams` log a warning in development builds when no `onDragParamsError` handler is set.
+
 ## [1.1.5](https://github.com/efstathiosntonas/expo-native-emojis-popup/compare/v1.1.4...v1.1.5) (2026-12-19)
 
 ### Bug Fixes
