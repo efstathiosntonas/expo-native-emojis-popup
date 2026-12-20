@@ -19,6 +19,11 @@ steps:
   - tap:
       text:
         equals: Like
+  # The largest text can push the result below the fold on a small screen.
+  - scroll-to:
+      target:
+        id: overflow-scroll-result
+      direction: down
   - await:
       visible:
         text:

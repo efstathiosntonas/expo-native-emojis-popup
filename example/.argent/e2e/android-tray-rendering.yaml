@@ -11,32 +11,46 @@ steps:
         text:
           equals: No selection yet
         id: overflow-scroll-result
+  # Measure the open tray so the drag below targets it on any screen size.
+  - tap:
+      id: overflow-scroll-trigger
+  - await: { exists: { text: Dismiss reactions } }
+  - script:
+      path: ../scripts/android-tray-targets.mjs
+      env:
+        TRIGGER_ID: overflow-scroll-trigger
+        TARGETS_KEY: overflow
+  - tool: button
+    args:
+      button: back
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Holding at the right edge for 1.3 s must auto-scroll the 24 items to the plus button.
   - tool: gesture-custom
     args:
       events:
         - type: Down
-          x: 0.5
-          y: 0.386
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.triggerY}}"
         - type: Move
-          x: 0.5
-          y: 0.385
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.holdY}}"
           delayMs: 700
         - type: Move
-          x: 0.7
-          y: 0.34
+          x: "{{output:overflow.midRightX}}"
+          y: "{{output:overflow.midY}}"
           delayMs: 70
         - type: Move
-          x: 0.93
-          y: 0.3
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 90
         - type: Move
-          x: 0.93
-          y: 0.3
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 1300
         - type: Up
-          x: 0.93
-          y: 0.3
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 100
   - await:
       visible:
@@ -67,9 +81,15 @@ steps:
       id: android-tray-rendering-trigger
   - await: { visible: { text: { equals: Check mark with a long label } } }
   - await: { exists: { text: Dismiss reactions } }
-  - tap:
-      x: 0.5
-      y: 0.2
+  - script:
+      path: ../scripts/android-tray-targets.mjs
+      env:
+        TRIGGER_ID: android-tray-rendering-trigger
+        TARGETS_KEY: demo
+  - tool: gesture-tap
+    args:
+      x: "{{output:demo.backdropX}}"
+      y: "{{output:demo.backdropY}}"
   - await: { hidden: { text: Dismiss reactions } }
   - await: { hidden: { text: { equals: Check mark with a long label } } }
   - tap:

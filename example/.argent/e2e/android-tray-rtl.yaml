@@ -16,32 +16,46 @@ steps:
         text:
           equals: No selection yet
         id: overflow-scroll-result
-  # Mirrored row: the first item, Like, sits under a hold at the right edge.
+  # Measure the open tray so the drag below targets it on any screen size.
+  - tap:
+      id: overflow-scroll-trigger
+  - await: { exists: { text: Dismiss reactions } }
+  - script:
+      path: ../scripts/android-tray-targets.mjs
+      env:
+        TRIGGER_ID: overflow-scroll-trigger
+        TARGETS_KEY: overflow
+  - tool: button
+    args:
+      button: back
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Mirrored row: the first item, Like, sits at the right edge.
   - tool: gesture-custom
     args:
       events:
         - type: Down
-          x: 0.5
-          y: 0.386
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.triggerY}}"
         - type: Move
-          x: 0.5
-          y: 0.385
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.holdY}}"
           delayMs: 700
         - type: Move
-          x: 0.7
-          y: 0.34
+          x: "{{output:overflow.midFirstX}}"
+          y: "{{output:overflow.midY}}"
           delayMs: 70
         - type: Move
-          x: 0.9
-          y: 0.318
+          x: "{{output:overflow.firstX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 90
         - type: Move
-          x: 0.9
-          y: 0.318
+          x: "{{output:overflow.firstX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 1300
         - type: Up
-          x: 0.9
-          y: 0.318
+          x: "{{output:overflow.firstX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 100
   - await:
       visible:
@@ -54,27 +68,27 @@ steps:
     args:
       events:
         - type: Down
-          x: 0.5
-          y: 0.386
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.triggerY}}"
         - type: Move
-          x: 0.5
-          y: 0.385
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.holdY}}"
           delayMs: 700
         - type: Move
-          x: 0.3
-          y: 0.34
+          x: "{{output:overflow.midLeftX}}"
+          y: "{{output:overflow.midY}}"
           delayMs: 70
         - type: Move
-          x: 0.07
-          y: 0.3
+          x: "{{output:overflow.leftX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 90
         - type: Move
-          x: 0.07
-          y: 0.3
+          x: "{{output:overflow.leftX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 1300
         - type: Up
-          x: 0.07
-          y: 0.3
+          x: "{{output:overflow.leftX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 100
   - await:
       visible:
