@@ -10,9 +10,11 @@ steps:
       target:
         id: tray-rtl-trigger
       direction: down
-  # Pin the layout to the end of the list; gesture points below assume it.
-  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
-  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
+  # Line the trays up with the baselines, wherever the demo sits in the list.
+  - script:
+      path: ../scripts/ios-scroll-into-place.mjs
+      timeout: 180000
+      env: { TARGET_ID: tray-rtl-trigger, TARGET_Y: "0.75324" }
   - await: { idle: true, stableFor: 400, timeout: 9000 }
   - assert: { visible: { id: tray-rtl-result } }
   - echo: LTR tray - identifiers are item ids and taps select
@@ -24,6 +26,10 @@ steps:
   - assert:
       visible:
         id: star
+  # Measure the open trays so the drags below target them by geometry.
+  - script:
+      path: ../scripts/ios-tray-targets.mjs
+      env: { TRIGGER_ID: tray-ltr-trigger, TARGETS_KEY: ltr, FIRST_ID: check }
   - tap:
       id: check
   - await:
@@ -44,8 +50,7 @@ steps:
         id: emojis-popup-plus
       direction: right
       from:
-        x: 0.8
-        y: 0.419
+        id: wow
   - tap:
       id: emojis-popup-plus
   - await:
@@ -66,9 +71,8 @@ steps:
         id: star
         after:
           id: check
-  - tap:
-      x: 0.5
-      y: 0.95
+  - tool: gesture-tap
+    args: { x: "{{output:ltr.backdropX}}", y: "{{output:ltr.backdropY}}" }
   - await:
       hidden:
         text: Dismiss reactions
@@ -88,6 +92,9 @@ steps:
         id: like
         after:
           id: love
+  - script:
+      path: ../scripts/ios-tray-targets.mjs
+      env: { TRIGGER_ID: tray-rtl-trigger, TARGETS_KEY: rtl, FIRST_ID: check, SECOND_ID: star }
   - tap:
       id: check
   - await:
@@ -104,27 +111,27 @@ steps:
     args:
       events:
         - type: Down
-          x: 0.772
-          y: 0.756
+          x: "{{output:rtl.triggerX}}"
+          y: "{{output:rtl.triggerY}}"
         - type: Move
-          x: 0.772
-          y: 0.755
+          x: "{{output:rtl.triggerX}}"
+          y: "{{output:rtl.holdY}}"
           delayMs: 700
         - type: Move
-          x: 0.84
-          y: 0.72
+          x: "{{output:rtl.midSecondX}}"
+          y: "{{output:rtl.midY}}"
           delayMs: 80
         - type: Move
-          x: 0.759
-          y: 0.69
+          x: "{{output:rtl.secondX}}"
+          y: "{{output:rtl.rowY}}"
           delayMs: 80
         - type: Move
-          x: 0.759
-          y: 0.687
+          x: "{{output:rtl.secondX}}"
+          y: "{{output:rtl.rowY}}"
           delayMs: 300
         - type: Up
-          x: 0.759
-          y: 0.687
+          x: "{{output:rtl.secondX}}"
+          y: "{{output:rtl.rowY}}"
           delayMs: 200
   - await:
       text:
@@ -137,27 +144,27 @@ steps:
     args:
       events:
         - type: Down
-          x: 0.257
-          y: 0.487
+          x: "{{output:ltr.triggerX}}"
+          y: "{{output:ltr.triggerY}}"
         - type: Move
-          x: 0.257
-          y: 0.486
+          x: "{{output:ltr.triggerX}}"
+          y: "{{output:ltr.holdY}}"
           delayMs: 700
         - type: Move
-          x: 0.18
-          y: 0.45
+          x: "{{output:ltr.midFirstX}}"
+          y: "{{output:ltr.midY}}"
           delayMs: 80
         - type: Move
-          x: 0.112
-          y: 0.42
+          x: "{{output:ltr.firstX}}"
+          y: "{{output:ltr.rowY}}"
           delayMs: 80
         - type: Move
-          x: 0.112
-          y: 0.419
+          x: "{{output:ltr.firstX}}"
+          y: "{{output:ltr.rowY}}"
           delayMs: 300
         - type: Up
-          x: 0.112
-          y: 0.419
+          x: "{{output:ltr.firstX}}"
+          y: "{{output:ltr.rowY}}"
           delayMs: 200
   - await:
       text:
@@ -168,11 +175,33 @@ steps:
       hidden:
         text: Dismiss reactions
   - echo: Visual - default tray colours in tap mode
+  # The results above changed height; line the trays up again and re-measure them.
+  - script:
+      path: ../scripts/ios-scroll-into-place.mjs
+      timeout: 180000
+      env: { TARGET_ID: tray-rtl-trigger, TARGET_Y: "0.75324" }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - tap:
+      id: tray-rtl-trigger
+  - await:
+      visible:
+        id: check
+  - script:
+      path: ../scripts/ios-tray-targets.mjs
+      env: { TRIGGER_ID: tray-rtl-trigger, TARGETS_KEY: rtl, FIRST_ID: check, SECOND_ID: star }
+  - tool: gesture-tap
+    args: { x: "{{output:rtl.backdropX}}", y: "{{output:rtl.backdropY}}" }
+  - await:
+      hidden:
+        text: Dismiss reactions
   - tap:
       id: tray-ltr-trigger
   - await:
       visible:
         id: check
+  - script:
+      path: ../scripts/ios-tray-targets.mjs
+      env: { TRIGGER_ID: tray-ltr-trigger, TARGETS_KEY: ltr, FIRST_ID: check }
   - await:
       idle: true
       stableFor: 500
@@ -185,8 +214,7 @@ steps:
         id: emojis-popup-plus
       direction: right
       from:
-        x: 0.8
-        y: 0.419
+        id: wow
   - await:
       idle: true
       stableFor: 500
@@ -194,9 +222,8 @@ steps:
   - snapshot:
       name: ltr-tray-plus
       maxMismatch: 1
-  - tap:
-      x: 0.5
-      y: 0.95
+  - tool: gesture-tap
+    args: { x: "{{output:ltr.backdropX}}", y: "{{output:ltr.backdropY}}" }
   - await:
       hidden:
         text: Dismiss reactions
@@ -206,23 +233,23 @@ steps:
     args:
       events:
         - type: Down
-          x: 0.257
-          y: 0.487
+          x: "{{output:ltr.triggerX}}"
+          y: "{{output:ltr.triggerY}}"
         - type: Move
-          x: 0.257
-          y: 0.486
+          x: "{{output:ltr.triggerX}}"
+          y: "{{output:ltr.holdY}}"
           delayMs: 700
         - type: Move
-          x: 0.18
-          y: 0.45
+          x: "{{output:ltr.midFirstX}}"
+          y: "{{output:ltr.midY}}"
           delayMs: 80
         - type: Move
-          x: 0.112
-          y: 0.42
+          x: "{{output:ltr.firstX}}"
+          y: "{{output:ltr.rowY}}"
           delayMs: 80
         - type: Move
-          x: 0.112
-          y: 0.419
+          x: "{{output:ltr.firstX}}"
+          y: "{{output:ltr.rowY}}"
           delayMs: 600
   - snapshot:
       name: ltr-edge-label
@@ -231,19 +258,18 @@ steps:
     args:
       events:
         - type: Move
-          x: 0.112
-          y: 0.6
+          x: "{{output:ltr.firstX}}"
+          y: "{{output:ltr.offY}}"
           delayMs: 100
         - type: Up
-          x: 0.112
-          y: 0.6
+          x: "{{output:ltr.firstX}}"
+          y: "{{output:ltr.offY}}"
           delayMs: 100
   - await:
       visible:
         text: Dismiss reactions
-  - tap:
-      x: 0.5
-      y: 0.95
+  - tool: gesture-tap
+    args: { x: "{{output:ltr.backdropX}}", y: "{{output:ltr.backdropY}}" }
   - await:
       hidden:
         text: Dismiss reactions
@@ -252,23 +278,23 @@ steps:
     args:
       events:
         - type: Down
-          x: 0.772
-          y: 0.756
+          x: "{{output:rtl.triggerX}}"
+          y: "{{output:rtl.triggerY}}"
         - type: Move
-          x: 0.772
-          y: 0.755
+          x: "{{output:rtl.triggerX}}"
+          y: "{{output:rtl.holdY}}"
           delayMs: 700
         - type: Move
-          x: 0.84
-          y: 0.72
+          x: "{{output:rtl.midFirstX}}"
+          y: "{{output:rtl.midY}}"
           delayMs: 80
         - type: Move
-          x: 0.888
-          y: 0.69
+          x: "{{output:rtl.firstX}}"
+          y: "{{output:rtl.rowY}}"
           delayMs: 80
         - type: Move
-          x: 0.888
-          y: 0.687
+          x: "{{output:rtl.firstX}}"
+          y: "{{output:rtl.rowY}}"
           delayMs: 600
   - snapshot:
       name: rtl-edge-label
@@ -277,19 +303,18 @@ steps:
     args:
       events:
         - type: Move
-          x: 0.888
-          y: 0.95
+          x: "{{output:rtl.firstX}}"
+          y: "{{output:rtl.offY}}"
           delayMs: 100
         - type: Up
-          x: 0.888
-          y: 0.95
+          x: "{{output:rtl.firstX}}"
+          y: "{{output:rtl.offY}}"
           delayMs: 100
   - await:
       visible:
         text: Dismiss reactions
-  - tap:
-      x: 0.5
-      y: 0.95
+  - tool: gesture-tap
+    args: { x: "{{output:rtl.backdropX}}", y: "{{output:rtl.backdropY}}" }
   - await:
       hidden:
         text: Dismiss reactions

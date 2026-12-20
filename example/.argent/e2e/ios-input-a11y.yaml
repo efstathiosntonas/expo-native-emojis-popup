@@ -20,7 +20,11 @@ steps:
   - assert: { visible: { text: { equals: Like } } }
   - assert: { hidden: { id: input-trigger } }
   - echo: The backdrop does not close it, Escape does
-  - tap: { x: 0.5, y: 0.3 }
+  - script:
+      path: ../scripts/ios-tray-targets.mjs
+      env: { TRIGGER_ID: input-trigger, TARGETS_KEY: input, FIRST_ID: like }
+  - tool: gesture-tap
+    args: { x: "{{output:input.backdropX}}", y: "{{output:input.backdropY}}" }
   - wait: 500
   - assert: { visible: { text: { equals: Like } } }
   - tool: keyboard
@@ -29,8 +33,11 @@ steps:
   - await: { text: { in: { id: input-result }, equals: dismiss } }
   - assert: { visible: { id: input-trigger } }
   - echo: With the keyboard up, the tray flips above the anchor instead of under the keyboard
-  - scroll-to: { target: { id: input-result }, direction: down }
-  - swipe: { from: { x: 0.5, y: 0.6 }, by: { y: -0.4 }, momentum: false }
+  # Put the trigger where the keyboard leaves too little room below it, wherever the demo sits.
+  - script:
+      path: ../scripts/ios-scroll-into-place.mjs
+      timeout: 180000
+      env: { TARGET_ID: input-trigger, TARGET_Y: "0.51411" }
   - tap: { id: input-field }
   - tool: keyboard
     args: { text: hi }

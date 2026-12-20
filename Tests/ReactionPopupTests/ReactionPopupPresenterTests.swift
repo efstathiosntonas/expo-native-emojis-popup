@@ -460,8 +460,8 @@ final class ReactionPopupPresenterTests: XCTestCase {
 
   @MainActor
   private func waitForTapMode(_ tray: UIView) async throws {
-    let deadline = Date().addingTimeInterval(2)
-    while !tray.isUserInteractionEnabled && Date() < deadline {
+    // Count main-queue turns, not wall time, so a stalled main thread cannot use up the wait.
+    for _ in 0..<100 where !tray.isUserInteractionEnabled {
       try await Task.sleep(nanoseconds: 20_000_000)
     }
   }
@@ -487,6 +487,41 @@ final class ReactionPopupPresenterTests: XCTestCase {
     XCTAssertTrue(overlay.hasOpened)
     XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
     XCTAssertTrue(results.isEmpty)
+  }
+
+  @MainActor
+  func testTapsTurnOnAfterTheOpenDurationWhenTheAnimationCallbackIsLate() async throws {
+    let f = Fixture()
+    defer { f.close() }
+    // A frozen layer clock never completes the open animation, like a loaded render server.
+    f.window.layer.speed = 0
+    defer { f.window.layer.speed = 1 }
+    let params = try f.params(overrides: ["animation": ["openDurationMs": 200]])
+    try f.presenter.show(params: params) { _ in }
+    let overlay = try f.overlay()
+    XCTAssertTrue(overlay.acceptsTaps)
+    XCTAssertFalse(overlay.hasOpened)
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.hasOpened)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
+  }
+
+  @MainActor
+  func testTapsTurnOnAfterAMainThreadStallDuringTheWait() async throws {
+    let f = Fixture()
+    defer { f.close() }
+    let params = try f.params(overrides: ["animation": ["openDurationMs": 200]])
+    try f.presenter.show(params: params) { _ in }
+    let overlay = try f.overlay()
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    // A loaded runner can block the main thread past any wall-clock deadline.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { Thread.sleep(forTimeInterval: 2.5) }
+
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.hasOpened)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
   }
 
   @MainActor

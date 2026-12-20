@@ -127,11 +127,19 @@ final class ReactionPopupOverlayView: UIView {
       trayView.alpha = 1
       trayView.transform = .identity
     } completion: { [weak self] _ in
-      guard let self, !self.isClosing else { return }
-      self.hasOpened = true
-      self.updateBackdrop()
+      self?.finishOpening()
+    }
+    // The completion can arrive late on a loaded render server; taps must not wait for it.
+    DispatchQueue.main.asyncAfter(deadline: .now() + openDuration) { [weak self] in
+      self?.finishOpening()
     }
     trayView.animateEntrance(reduceMotion: reduceMotionEnabled, delay: openDuration * 0.35)
+  }
+
+  private func finishOpening() {
+    guard !hasOpened, !isClosing else { return }
+    hasOpened = true
+    updateBackdrop()
   }
 
   func enableTapMode() {
