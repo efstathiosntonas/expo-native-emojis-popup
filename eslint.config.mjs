@@ -1,19 +1,16 @@
 import eslintConfigPrettier from 'eslint-config-prettier';
+import tseslint from 'typescript-eslint';
 
-export default [
+export default tseslint.config(
   {
     files: ['src/**/*.{ts,tsx}'],
+    extends: [tseslint.configs.recommended],
     languageOptions: {
-      parser: (await import('typescript-eslint')).parser,
       parserOptions: {
         ecmaFeatures: { jsx: true },
         sourceType: 'module',
       },
     },
-    rules: {
-      'no-unused-vars': 'off',
-      'no-undef': 'off',
-    },
   },
-  eslintConfigPrettier,
-];
+  eslintConfigPrettier
+);

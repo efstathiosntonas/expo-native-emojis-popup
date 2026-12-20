@@ -9,7 +9,7 @@ import type {
   DragSelectEvent,
   EmojisPopupDragParams,
   ShowReactionPopupParams,
-  TapEvent
+  TapEvent,
 } from './ExpoNativeEmojisPopup.types';
 
 export type EmojisPopupProps = {
@@ -26,10 +26,7 @@ export type EmojisPopupProps = {
   onTap?: (event: TapEvent) => void;
 };
 
-type NativeViewProps = Omit<
-  EmojisPopupProps,
-  'children' | 'dragParams' | 'onDragParamsError'
-> & {
+type NativeViewProps = Omit<EmojisPopupProps, 'children' | 'dragParams' | 'onDragParamsError'> & {
   collapsable?: boolean;
   children?: React.ReactNode;
   dragParams?: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'>;
@@ -40,10 +37,7 @@ let cachedView: React.ComponentType<NativeViewProps> | null = null;
 
 function getNativeView() {
   if (cachedView == null) {
-    cachedView =
-      requireNativeViewManager<NativeViewProps>(
-        'EmojisPopupWrapper'
-      );
+    cachedView = requireNativeViewManager<NativeViewProps>('EmojisPopupWrapper');
   }
 
   return cachedView;
@@ -58,7 +52,7 @@ export function EmojisPopup({
   onDragParamsError,
   onDragPlus,
   onDragSelect,
-  onTap
+  onTap,
 }: EmojisPopupProps) {
   const NativeView = getNativeView();
   const dragEnabled = gestureMode === 'longPressDrag';
