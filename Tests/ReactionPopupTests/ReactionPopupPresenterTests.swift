@@ -206,13 +206,15 @@ final class ReactionPopupPresenterTests: XCTestCase {
       let f = Fixture()
       defer { f.close() }
       let anchor = f.anchor
-      anchor.pendingGestureProps = [.mode("longPressDrag"), .params(f.dictionary())]
+      anchor.pendingGestureMode = "longPressDrag"
+      anchor.pendingDragParams = .some(f.dictionary())
       anchor.applyGestureProps()
       anchor.beginDrag(with: try f.params(), touch: nil)
       let overlay = try f.overlay()
       var dismissals = 0
       anchor.onDragDismiss.onEventSent = { _ in dismissals += 1 }
-      anchor.pendingGestureProps = [.params(nil), .mode("none")]
+      anchor.pendingDragParams = .some(nil)
+      anchor.pendingGestureMode = "none"
       if rebind { anchor.anchorId = "second" }
       anchor.applyGestureProps()
       overlay.removeFromSuperview()
@@ -221,45 +223,30 @@ final class ReactionPopupPresenterTests: XCTestCase {
   }
 
   @MainActor
-  func testImperativeRequestsKeepFailuresAndDismissalInOrder() async {
+  func testImperativeRequestsKeepFailuresAndDismissalInOrder() throws {
     let f = Fixture()
     defer { f.close() }
-    let rejected = expectation(description: "Malformed replacement leaves the first popup visible")
-    let dismissed = expectation(description: "Dismiss runs on the main queue")
-    let settled = expectation(description: "Show resolves after removal")
-    let options = f.dictionary()
-    ReactionPopupRequests.queue.async {
-      XCTAssertFalse(Thread.isMainThread)
-      ReactionPopupRequests.show(options) { result in
-        XCTAssertEqual(result["type"] as? String, "dismiss")
-        XCTAssertFalse(f.window.subviews.contains { $0 is ReactionPopupOverlayView && $0.window != nil })
-        settled.fulfill()
-      } reject: { error in
-        XCTFail("First popup failed: \(error)")
-      }
+    var settled: [String] = []
+    try f.presenter.show(params: ReactionPopupShowParams(dictionary: f.dictionary())) { result in
+      XCTAssertEqual(result["type"] as? String, "dismiss")
+      XCTAssertFalse(f.window.subviews.contains { $0 is ReactionPopupOverlayView && $0.window != nil })
+      settled.append(result["type"] as? String ?? "")
     }
-    ReactionPopupRequests.queue.async {
-      ReactionPopupRequests.show(["anchorId": "missing", "items": []]) { _ in
-        XCTFail("Malformed options should fail before anchor lookup")
-      } reject: { error in
-        XCTAssertEqual((error as? EmojisPopupError)?.code, "EMPTY_ITEMS")
-        let overlay = f.window.subviews.last as? ReactionPopupOverlayView
-        XCTAssertEqual(overlay?.params.items.first?.id, "one")
-        XCTAssertEqual(overlay?.trayView.isUserInteractionEnabled, true)
-        rejected.fulfill()
-      }
+    // Malformed options fail before anchor lookup and leave the first popup visible.
+    XCTAssertThrowsError(try ReactionPopupShowParams(dictionary: ["anchorId": "missing", "items": []])) {
+      XCTAssertEqual(($0 as? EmojisPopupError)?.code, "EMPTY_ITEMS")
     }
-    ReactionPopupRequests.queue.async {
-      ReactionPopupRequests.dismiss {
-        XCTAssertTrue(Thread.isMainThread)
-        if let overlay = f.window.subviews.last as? ReactionPopupOverlayView {
-          XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
-          overlay.removeFromSuperview()
-        }
-        dismissed.fulfill()
-      }
-    }
-    await fulfillment(of: [rejected, dismissed, settled], timeout: 2)
+    let overlay = try f.overlay()
+    XCTAssertEqual(overlay.params.items.first?.id, "one")
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertTrue(overlay.acceptsTaps)
+    XCTAssertEqual(overlay.trayView.isUserInteractionEnabled, overlay.hasOpened)
+    f.presenter.dismiss()
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertFalse(overlay.acceptsTaps)
+    XCTAssertTrue(settled.isEmpty)
+    overlay.removeFromSuperview()
+    XCTAssertEqual(settled, ["dismiss"])
   }
 
   @MainActor
@@ -469,5 +456,71 @@ final class ReactionPopupPresenterTests: XCTestCase {
     next.layoutIfNeeded()
     XCTAssertEqual(next.trayView.center.x, f.anchor.center.x)
     XCTAssertEqual(next.trayView.frame.minY, f.anchor.frame.maxY + 8)
+  }
+
+  @MainActor
+  private func waitForTapMode(_ tray: UIView) async throws {
+    let deadline = Date().addingTimeInterval(2)
+    while !tray.isUserInteractionEnabled && Date() < deadline {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+  }
+
+  @MainActor
+  func testTapsWaitForTheOpenAnimationAndEntranceStartsInLayerTime() async throws {
+    try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "Reduce Motion has no entrance")
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items, "animation": ["openDurationMs": 200]])
+    var results: [String] = []
+    try f.presenter.show(params: params) { results.append($0["type"] as? String ?? "") }
+    let overlay = try f.overlay()
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertTrue(overlay.acceptsTaps)
+    XCTAssertFalse(overlay.hasOpened)
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    let group = try XCTUnwrap(f.button().layer.animation(forKey: "reactionButton") as? CAAnimationGroup)
+    XCTAssertEqual(try XCTUnwrap(group.animations?.first?.beginTime), 0.07, accuracy: 0.001)
+
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.hasOpened)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertTrue(results.isEmpty)
+  }
+
+  @MainActor
+  func testDragHoversBeforeTheTrayOpensAndConvertsToTapsAfterIt() async throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    let params = try f.params(overrides: ["items": items, "animation": ["openDurationMs": 200]])
+    var events: [ReactionPopupContentView.Action?] = []
+    let id = try f.presenter.showForDrag(params: params, from: f.anchor) { events.append($0) }
+    let overlay = try f.overlay()
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    f.presenter.updateDragPosition(id, windowPoint: overlay.trayView.center)
+    XCTAssertEqual(overlay.trayView.hoveredAction, .select("2"))
+    f.presenter.endDrag(id, windowPoint: .zero)
+    XCTAssertFalse(overlay.isDragging)
+    XCTAssertFalse(overlay.trayView.isUserInteractionEnabled)
+    try await waitForTapMode(overlay.trayView)
+    XCTAssertTrue(overlay.trayView.isUserInteractionEnabled)
+    XCTAssertTrue(events.isEmpty)
+  }
+
+  @MainActor
+  func testRightToLeftAnchorMirrorsTheTray() throws {
+    let f = Fixture()
+    defer { f.close() }
+    let items = (1...3).map { ["id": String($0), "emoji": "👍", "emoji_name": "Item \($0)"] }
+    f.anchor.semanticContentAttribute = .forceRightToLeft
+    try f.presenter.show(params: f.params(overrides: ["items": items, "plusEnabled": true])) { _ in }
+    let tray = try f.overlay().trayView
+    let buttons = tray.subviews.flatMap(\.subviews).flatMap(\.subviews).compactMap { $0 as? UIButton }
+    let x = Dictionary(uniqueKeysWithValues: buttons.map { ($0.accessibilityIdentifier ?? "", $0.center.x) })
+    let ordered = ["emojis-popup-plus", "3", "2", "1"].compactMap { x[$0] }
+    XCTAssertEqual(ordered.count, 4)
+    XCTAssertEqual(ordered, ordered.sorted())
   }
 }

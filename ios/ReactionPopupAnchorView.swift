@@ -12,7 +12,13 @@ private enum ReactionPopupAnchorRegistry {
 
   static func anchorView(for id: String) -> ReactionPopupAnchorView? {
     prune(id)
-    return anchorsById[id]?.last?.view
+    let views = anchorsById[id]?.compactMap(\.view) ?? []
+    // Prefer the newest copy that can be shown, so a hidden duplicate is skipped.
+    let shown = views.last { view in
+      guard let window = view.window, !window.isHidden else { return false }
+      return view.measurableFrame(in: window) != nil
+    }
+    return shown ?? views.last
   }
 
   static func register(_ view: ReactionPopupAnchorView, for id: String) {
@@ -51,8 +57,7 @@ class ReactionPopupAnchorView: ExpoView {
   var anchorId: String = "" {
     willSet {
       guard anchorId != newValue else { return }
-      // Fabric may already be routing events to the replacement row. Retire
-      // our token before the presenter invokes the old native completion.
+      // Retire the token first: Fabric may already route events to the new row.
       dragSession = nil
       ReactionPopupOverlayPresenter.shared.anchorWillRebind(self)
       resetRecognizers()
@@ -82,22 +87,19 @@ class ReactionPopupAnchorView: ExpoView {
   private var registeredAnchorId: String?
   private var dragSession: UUID?
 
-  // Expo can deliver these before anchorId in the same update. Apply them
-  // after binding the row so cancellation always belongs to the right owner.
-  enum GestureProp {
-    case mode(String)
-    case params([String: Any]?)
-  }
-  var pendingGestureProps: [GestureProp] = []
+  // Expo can set these before anchorId; apply the final values once per update.
+  var pendingGestureMode: String?
+  var pendingDragParams: [String: Any]??
 
   func applyGestureProps() {
-    for prop in pendingGestureProps {
-      switch prop {
-      case .mode(let mode): gestureMode = mode
-      case .params(let params): updateDragParams(params)
-      }
+    if let params = pendingDragParams {
+      updateDragParams(params)
     }
-    pendingGestureProps.removeAll(keepingCapacity: true)
+    if let mode = pendingGestureMode {
+      gestureMode = mode
+    }
+    pendingDragParams = nil
+    pendingGestureMode = nil
   }
 
   func updateDragParams(_ params: [String: Any]?) {
@@ -126,9 +128,6 @@ class ReactionPopupAnchorView: ExpoView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     refreshRegistration()
-    if window == nil {
-      ReactionPopupOverlayPresenter.shared.anchorDidDetach(self)
-    }
   }
 
   override func didMoveToSuperview() {
@@ -140,23 +139,26 @@ class ReactionPopupAnchorView: ExpoView {
     ReactionPopupAnchorRegistry.anchorView(for: anchorId)
   }
 
-  func measurableFrame(in window: UIWindow) -> CGRect? {
+  // Alpha is only checked when opening; an open popup ignores fades.
+  func measurableFrame(in window: UIWindow, checkingAlpha: Bool = true) -> CGRect? {
     guard self.window === window, superview != nil else { return nil }
     var clip = window.bounds
     var ancestor = superview
     while let view = ancestor {
-      guard !view.isHidden, view.alpha > 0.01 else { return nil }
+      guard !view.isHidden, !checkingAlpha || view.alpha > 0.01 else { return nil }
       if view.clipsToBounds {
         clip = clip.intersection(view.convert(view.bounds, to: window))
         if clip.isEmpty { return nil }
       }
       ancestor = view.superview
     }
-    return visibleFrame(of: self, in: window, clippedTo: clip)
+    return visibleFrame(of: self, in: window, clippedTo: clip, checkingAlpha: checkingAlpha)
   }
 
-  private func visibleFrame(of view: UIView, in window: UIWindow, clippedTo clip: CGRect) -> CGRect? {
-    guard !view.isHidden, view.alpha > 0.01 else { return nil }
+  private func visibleFrame(
+    of view: UIView, in window: UIWindow, clippedTo clip: CGRect, checkingAlpha: Bool
+  ) -> CGRect? {
+    guard !view.isHidden, !checkingAlpha || view.alpha > 0.01 else { return nil }
     let frame = view.convert(view.bounds, to: window)
     if !frame.isEmpty, frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite {
       let visible = frame.intersection(clip)
@@ -167,7 +169,7 @@ class ReactionPopupAnchorView: ExpoView {
     guard !view.clipsToBounds else { return nil }
     var union = CGRect.null
     for child in view.subviews {
-      if let visible = visibleFrame(of: child, in: window, clippedTo: clip) {
+      if let visible = visibleFrame(of: child, in: window, clippedTo: clip, checkingAlpha: checkingAlpha) {
         union = union.union(visible)
       }
     }
@@ -274,8 +276,7 @@ class ReactionPopupAnchorView: ExpoView {
   }
 
   private func exclusiveReactResponders(for touch: UITouch?) -> [UIGestureRecognizer]? {
-    // Resetting a React recognizer cancels every finger it tracks. Check the
-    // entire handoff before opening the popup or cancelling any Pressable.
+    // Resetting a React recognizer cancels all its fingers, so check every one first.
     var responders: [UIGestureRecognizer] = []
     for gesture in touch?.gestureRecognizers ?? [] where gesture.state == .began || gesture.state == .changed {
       switch NSStringFromClass(type(of: gesture)) {

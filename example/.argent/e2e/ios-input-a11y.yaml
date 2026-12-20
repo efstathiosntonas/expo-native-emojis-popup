@@ -1,0 +1,43 @@
+version: 3
+requires:
+  platform: ios
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await: { visible: { id: dual-mode-trigger } }
+  - echo: Tap and long-press still open and select after the tracking change
+  - tap: { id: dual-mode-trigger }
+  - tap: { text: { equals: Like } }
+  - await: { text: { in: { id: dual-mode-result }, equals: 👍  Like (tap) } }
+  - long-press: { on: { id: dual-mode-trigger }, duration: 850 }
+  - tap: { text: { equals: Wow } }
+  - await: { text: { in: { id: dual-mode-result }, equals: 😮  Wow (drag) } }
+  - echo: The newest visible anchor wins over a hidden copy with the same ID
+  - scroll-to: { target: { id: input-trigger }, direction: down }
+  - tap: { id: input-trigger }
+  - await: { visible: { text: { equals: Like } } }
+  - echo: The open popup survives its anchor fading to alpha 0
+  - wait: 800
+  - assert: { visible: { text: { equals: Like } } }
+  - assert: { hidden: { id: input-trigger } }
+  - echo: The backdrop does not close it, Escape does
+  - tap: { x: 0.5, y: 0.3 }
+  - wait: 500
+  - assert: { visible: { text: { equals: Like } } }
+  - tool: keyboard
+    args: { key: escape }
+  - await: { hidden: { text: { equals: Like } } }
+  - await: { text: { in: { id: input-result }, equals: dismiss } }
+  - assert: { visible: { id: input-trigger } }
+  - echo: With the keyboard up, the tray flips above the anchor instead of under the keyboard
+  - scroll-to: { target: { id: input-result }, direction: down }
+  - swipe: { from: { x: 0.5, y: 0.6 }, by: { y: -0.4 }, momentum: false }
+  - tap: { id: input-field }
+  - tool: keyboard
+    args: { text: hi }
+  - await: { exists: { id: input-field } }
+  - tap: { id: input-trigger }
+  - await: { visible: { text: { equals: Like } } }
+  - wait: 600
+  - tap: { text: { equals: Like } }
+  - await: { hidden: { text: { equals: Like } } }
+  - await: { text: { in: { id: input-result }, equals: Selected like } }

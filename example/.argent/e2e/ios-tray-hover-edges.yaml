@@ -1,0 +1,141 @@
+version: 3
+requires:
+  platform: ios
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: theme-toggle
+  - scroll-to:
+      target:
+        id: tray-rtl-trigger
+      direction: down
+  # Pin to the end of the list, then pull back without momentum; gesture points below assume it.
+  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
+  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - swipe: { from: { x: 0.9, y: 0.3 }, by: { y: 0.45 }, momentum: false }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - assert: { visible: { id: tray-edge-result } }
+  - assert: { visible: { id: tray-compact-result } }
+  - echo: Compact tray - the hovered plus draws past the right side
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.274
+          y: 0.581
+        - type: Move
+          x: 0.274
+          y: 0.58
+          delayMs: 800
+        - type: Move
+          x: 0.5
+          y: 0.546
+          delayMs: 80
+        - type: Move
+          x: 0.692
+          y: 0.513
+          delayMs: 80
+        - type: Move
+          x: 0.692
+          y: 0.511
+          delayMs: 1000
+  - snapshot:
+      name: compact-plus-edge
+      maxMismatch: 0.05
+  - echo: Compact tray - the hovered first item draws past the left side
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Move
+          x: 0.5
+          y: 0.511
+          delayMs: 80
+        - type: Move
+          x: 0.305
+          y: 0.513
+          delayMs: 80
+        - type: Move
+          x: 0.305
+          y: 0.511
+          delayMs: 1000
+  - snapshot:
+      name: compact-first-edge
+      maxMismatch: 0.05
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Up
+          x: 0.305
+          y: 0.511
+          delayMs: 100
+  - await:
+      text:
+        in:
+          id: tray-compact-result
+        equals: ✓  Check Mark In Plain Text Presentation Style (drag)
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - echo: Overflowing tray - after auto-scroll the plus lifts past the right side, neighbours stay clipped
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.295
+          y: 0.313
+        - type: Move
+          x: 0.295
+          y: 0.312
+          delayMs: 800
+        - type: Move
+          x: 0.6
+          y: 0.28
+          delayMs: 80
+        - type: Move
+          x: 0.93
+          y: 0.247
+          delayMs: 80
+        - type: Move
+          x: 0.93
+          y: 0.245
+          delayMs: 3000
+  - snapshot:
+      name: scrolled-plus-edge
+      maxMismatch: 0.05
+  - echo: Overflowing tray - after auto-scroll back the first item lifts past the left side
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Move
+          x: 0.5
+          y: 0.245
+          delayMs: 60
+        - type: Move
+          x: 0.08
+          y: 0.247
+          delayMs: 60
+        - type: Move
+          x: 0.08
+          y: 0.245
+          delayMs: 2500
+  - snapshot:
+      name: scrolled-first-edge
+      maxMismatch: 0.05
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Up
+          x: 0.08
+          y: 0.245
+          delayMs: 100
+  - await:
+      text:
+        in:
+          id: tray-edge-result
+        equals: ✓  Check Mark In Plain Text Presentation Style (drag)
+  - await:
+      hidden:
+        text: Dismiss reactions

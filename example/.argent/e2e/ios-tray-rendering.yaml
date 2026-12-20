@@ -1,0 +1,300 @@
+version: 3
+requires:
+  platform: ios
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: theme-toggle
+  - scroll-to:
+      target:
+        id: tray-rtl-trigger
+      direction: down
+  # Pin the layout to the end of the list; gesture points below assume it.
+  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
+  - swipe: { from: { x: 0.5, y: 0.8 }, by: { y: -0.6 } }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - assert: { visible: { id: tray-rtl-result } }
+  - echo: LTR tray - identifiers are item ids and taps select
+  - tap:
+      id: tray-ltr-trigger
+  - await:
+      visible:
+        id: check
+  - assert:
+      visible:
+        id: star
+  - tap:
+      id: check
+  - await:
+      text:
+        in:
+          id: tray-ltr-result
+        equals: ✓  Check Mark In Plain Text Presentation Style (tap)
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - tap:
+      id: tray-ltr-trigger
+  - await:
+      visible:
+        id: check
+  - scroll-to:
+      target:
+        id: emojis-popup-plus
+      direction: right
+      from:
+        x: 0.8
+        y: 0.419
+  - tap:
+      id: emojis-popup-plus
+  - await:
+      text:
+        in:
+          id: tray-ltr-result
+        equals: Plus tapped (tap)
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - tap:
+      id: tray-ltr-trigger
+  - await:
+      visible:
+        id: check
+  - assert:
+      visible:
+        id: star
+        after:
+          id: check
+  - tap:
+      x: 0.5
+      y: 0.95
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - echo: RTL tray - row mirrors, first item starts at the right edge
+  - tap:
+      id: tray-rtl-trigger
+  - await:
+      visible:
+        id: check
+  - assert:
+      visible:
+        id: check
+        after:
+          id: star
+  - assert:
+      visible:
+        id: like
+        after:
+          id: love
+  - tap:
+      id: check
+  - await:
+      text:
+        in:
+          id: tray-rtl-result
+        equals: ✓  Check Mark In Plain Text Presentation Style (tap)
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - echo: RTL drag selects the mirrored edge item
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.772
+          y: 0.756
+        - type: Move
+          x: 0.772
+          y: 0.755
+          delayMs: 700
+        - type: Move
+          x: 0.84
+          y: 0.72
+          delayMs: 80
+        - type: Move
+          x: 0.759
+          y: 0.69
+          delayMs: 80
+        - type: Move
+          x: 0.759
+          y: 0.687
+          delayMs: 300
+        - type: Up
+          x: 0.759
+          y: 0.687
+          delayMs: 200
+  - await:
+      text:
+        in:
+          id: tray-rtl-result
+        equals: ★  Black Star (drag)
+  - echo: LTR drag selects the edge item under its clamped label
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.257
+          y: 0.487
+        - type: Move
+          x: 0.257
+          y: 0.486
+          delayMs: 700
+        - type: Move
+          x: 0.18
+          y: 0.45
+          delayMs: 80
+        - type: Move
+          x: 0.112
+          y: 0.42
+          delayMs: 80
+        - type: Move
+          x: 0.112
+          y: 0.419
+          delayMs: 300
+        - type: Up
+          x: 0.112
+          y: 0.419
+          delayMs: 200
+  - await:
+      text:
+        in:
+          id: tray-ltr-result
+        equals: ✓  Check Mark In Plain Text Presentation Style (drag)
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - echo: Visual - default tray colours in tap mode
+  - tap:
+      id: tray-ltr-trigger
+  - await:
+      visible:
+        id: check
+  - await:
+      idle: true
+      stableFor: 500
+      timeout: 9000
+  - snapshot:
+      name: ltr-tray-colours
+      maxMismatch: 1
+  - scroll-to:
+      target:
+        id: emojis-popup-plus
+      direction: right
+      from:
+        x: 0.8
+        y: 0.419
+  - await:
+      idle: true
+      stableFor: 500
+      timeout: 9000
+  - snapshot:
+      name: ltr-tray-plus
+      maxMismatch: 1
+  - tap:
+      x: 0.5
+      y: 0.95
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - echo: Visual - long edge labels stay on screen during a held drag
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.257
+          y: 0.487
+        - type: Move
+          x: 0.257
+          y: 0.486
+          delayMs: 700
+        - type: Move
+          x: 0.18
+          y: 0.45
+          delayMs: 80
+        - type: Move
+          x: 0.112
+          y: 0.42
+          delayMs: 80
+        - type: Move
+          x: 0.112
+          y: 0.419
+          delayMs: 600
+  - snapshot:
+      name: ltr-edge-label
+      maxMismatch: 1
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Move
+          x: 0.112
+          y: 0.6
+          delayMs: 100
+        - type: Up
+          x: 0.112
+          y: 0.6
+          delayMs: 100
+  - await:
+      visible:
+        text: Dismiss reactions
+  - tap:
+      x: 0.5
+      y: 0.95
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: 0.772
+          y: 0.756
+        - type: Move
+          x: 0.772
+          y: 0.755
+          delayMs: 700
+        - type: Move
+          x: 0.84
+          y: 0.72
+          delayMs: 80
+        - type: Move
+          x: 0.888
+          y: 0.69
+          delayMs: 80
+        - type: Move
+          x: 0.888
+          y: 0.687
+          delayMs: 600
+  - snapshot:
+      name: rtl-edge-label
+      maxMismatch: 1
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Move
+          x: 0.888
+          y: 0.95
+          delayMs: 100
+        - type: Up
+          x: 0.888
+          y: 0.95
+          delayMs: 100
+  - await:
+      visible:
+        text: Dismiss reactions
+  - tap:
+      x: 0.5
+      y: 0.95
+  - await:
+      hidden:
+        text: Dismiss reactions
+  - assert:
+      text:
+        in:
+          id: tray-rtl-result
+        equals: ★  Black Star (drag)

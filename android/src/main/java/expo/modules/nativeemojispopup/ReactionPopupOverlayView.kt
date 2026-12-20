@@ -3,7 +3,6 @@ package expo.modules.nativeemojispopup
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -21,7 +20,9 @@ import android.app.Activity
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
+import kotlin.math.roundToInt
 
 private fun KeyEvent.isDismissKey() =
   keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE
@@ -62,11 +63,9 @@ class ReactionPopupOverlayView(
   private val backdropView =
     View(context).apply {
       setBackgroundColor(
-        Color.argb(
-          (params.style.backdropOpacity * 255).toInt().coerceIn(0, 255),
-          Color.red(params.style.backdropColor),
-          Color.green(params.style.backdropColor),
-          Color.blue(params.style.backdropColor),
+        ColorUtils.setAlphaComponent(
+          params.style.backdropColor,
+          (params.style.backdropOpacity * 255).roundToInt().coerceIn(0, 255),
         ),
       )
       setOnClickListener { if (isEnabled) onBackdropTap?.invoke() }
@@ -119,10 +118,11 @@ class ReactionPopupOverlayView(
     }
   }
 
+  // The tray fades itself, so only its sibling backdrop fades here.
   fun animateIn() {
-    alpha = 0f
+    backdropView.alpha = 0f
     contentView.animateIn()
-    animateOverlayAlpha(1f, params.animation.openDurationMs) {
+    animateBackdropAlpha(1f, params.animation.openDurationMs) {
       entered = true
       updateInteraction()
     }
@@ -133,7 +133,7 @@ class ReactionPopupOverlayView(
     updateInteraction()
     stopPositioning()
     contentView.animateOut()
-    animateOverlayAlpha(0f, CLOSE_DURATION_MS) { dispose() }
+    animateBackdropAlpha(0f, CLOSE_DURATION_MS) { dispose() }
   }
 
   private fun stopPositioning() {
@@ -150,7 +150,7 @@ class ReactionPopupOverlayView(
     removeBackHandler?.invoke()
     removeBackHandler = null
     restoreAccessibility(returnFocus = !detaching)
-    cancelOverlayAnimation()
+    cancelBackdropAnimation()
     contentView.cancelAnimations()
     contentView.onActivate = null
     onBackdropTap = null
@@ -252,16 +252,16 @@ class ReactionPopupOverlayView(
     return {}
   }
 
-  private fun cancelOverlayAnimation() {
+  private fun cancelBackdropAnimation() {
     animationFallback?.let { removeCallbacks(it) }
     animationFallback = null
-    animate().cancel()
+    backdropView.animate().cancel()
   }
 
-  private fun animateOverlayAlpha(targetAlpha: Float, durationMs: Long, onEnd: () -> Unit) {
-    cancelOverlayAnimation()
+  private fun animateBackdropAlpha(targetAlpha: Float, durationMs: Long, onEnd: () -> Unit) {
+    cancelBackdropAnimation()
     if (durationMs <= 0L || !popupAnimationsEnabled()) {
-      alpha = targetAlpha
+      backdropView.alpha = targetAlpha
       onEnd()
       return
     }
@@ -273,8 +273,8 @@ class ReactionPopupOverlayView(
         if (animationFallback !== this) return
         animationFallback = null
         removeCallbacks(this)
-        if (forced) animate().cancel()
-        alpha = targetAlpha
+        if (forced) backdropView.animate().cancel()
+        backdropView.alpha = targetAlpha
         onEnd()
       }
     }
@@ -285,7 +285,7 @@ class ReactionPopupOverlayView(
     }
     animationFallback = fallback
     postDelayed(fallback, (durationMs * durationScale).toLong() + ANIMATION_END_FALLBACK_MS)
-    animate().alpha(targetAlpha).setDuration(durationMs).withEndAction { fallback.finish(false) }.start()
+    backdropView.animate().alpha(targetAlpha).setDuration(durationMs).withEndAction { fallback.finish(false) }.start()
   }
 
   private fun View.firstView(predicate: (View) -> Boolean): View? {

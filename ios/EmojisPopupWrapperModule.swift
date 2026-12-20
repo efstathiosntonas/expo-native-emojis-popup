@@ -18,11 +18,11 @@ public class EmojisPopupWrapperModule: Module {
       }
 
       Prop("gestureMode") { (view: ReactionPopupAnchorView, mode: String) in
-        view.pendingGestureProps.append(.mode(mode))
+        view.pendingGestureMode = mode
       }
 
       Prop("dragParams") { (view: ReactionPopupAnchorView, params: [String: Any]?) in
-        view.pendingGestureProps.append(.params(params))
+        view.pendingDragParams = .some(params)
       }
 
       OnViewDidUpdateProps { (view: ReactionPopupAnchorView) in

@@ -23,6 +23,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
@@ -59,6 +61,7 @@ class ReactionPopupLayoutTest {
 
   @After
   fun tearDown() {
+    ShadowChoreographer.setPaused(false)
     // Let AndroidX's thread-local spring handler finish before Robolectric resets the looper.
     tray.clearHover()
     advance(1200)
@@ -197,6 +200,128 @@ class ReactionPopupLayoutTest {
     tray.onActivate = { action = it }
     assertTrue(target.performClick())
     assertEquals(ReactionAction.Select("2"), action)
+  }
+
+  private fun mountTray(options: ReactionPopupShowParams, gravity: Int): ReactionPopupLayout {
+    val other = ReactionPopupLayout(controller.get(), options)
+    val size = requireNotNull(other.preferredSize(304, 120))
+    controller.get().setContentView(other, FrameLayout.LayoutParams(size.width, size.height, gravity))
+    advance(100)
+    return other
+  }
+
+  private fun longFirstLabel() = params.copy(
+    items = params.items.mapIndexed { index, item ->
+      if (index == 0) item.copy(emojiName = "A deliberately long reaction label") else item
+    },
+  )
+
+  private fun hoverOn(target: ReactionPopupLayout, x: Float): ReactionAction? {
+    val viewport = target.getChildAt(0)
+    val origin = IntArray(2)
+    viewport.getLocationOnScreen(origin)
+    return target.updateHover(origin[0] + x, origin[1] + viewport.height / 2f)
+  }
+
+  @Test fun labelStaysInsideTheWindowNearTheLeftEdge() {
+    val other = mountTray(longFirstLabel(), Gravity.LEFT or Gravity.TOP)
+    val otherLabel = other.getChildAt(1) as TextView
+    try {
+      assertEquals(ReactionAction.Select("__plus__"), hoverOn(other, 23f))
+      val window = IntArray(2)
+      other.getLocationInWindow(window)
+      val centered = window[0] + other.paddingLeft + 23f - otherLabel.measuredWidth / 2f
+      assertTrue(centered < params.edgePadding)
+      assertEquals(params.edgePadding, window[0] + otherLabel.x, 0.5f)
+    } finally {
+      other.clearHover()
+    }
+  }
+
+  @Test fun rtlLabelStaysInsideTheWindowNearTheRightEdgeAndEdgeScrollRunsLeft() {
+    val app = controller.get().applicationInfo
+    app.flags = app.flags or ApplicationInfo.FLAG_SUPPORTS_RTL
+    val other = mountTray(longFirstLabel(), Gravity.RIGHT or Gravity.TOP)
+    val otherScroll = other.getChildAt(0) as HorizontalScrollView
+    val otherRow = otherScroll.getChildAt(0) as ViewGroup
+    val otherLabel = other.getChildAt(1) as TextView
+    try {
+      otherRow.layoutDirection = View.LAYOUT_DIRECTION_RTL
+      advance(100)
+      otherScroll.scrollX = otherRow.width - otherScroll.width
+      assertEquals(ReactionAction.Select("__plus__"), hoverOn(other, otherScroll.width - 23f))
+      val window = IntArray(2)
+      other.getLocationInWindow(window)
+      val windowWidth = other.rootView.width
+      assertEquals(windowWidth - params.edgePadding, window[0] + otherLabel.x + otherLabel.measuredWidth, 0.5f)
+
+      val start = otherScroll.scrollX
+      hoverOn(other, 1f)
+      advance(100)
+      assertTrue(otherScroll.scrollX < start)
+      assertTrue(other.hoveredAction != null)
+    } finally {
+      other.clearHover()
+    }
+  }
+
+  // A paused choreographer draws one frame per clock step.
+  private fun stepFrames(frameMs: Long) {
+    ShadowChoreographer.setPaused(true)
+    ShadowChoreographer.setFrameDelay(Duration.ofMillis(frameMs))
+  }
+
+  private fun frames(frameMs: Long, totalMs: Long) = repeat((totalMs / frameMs).toInt()) { advance(frameMs) }
+
+  @Test fun edgeScrollSpeedMatchesIosAndScalesWithFrameTime() {
+    for (frameMs in listOf(16L, 33L)) {
+      scroll.scrollX = 0
+      stepFrames(frameMs)
+      hover(scroll.width - 1f)
+      frames(frameMs, 99)
+      val first = scroll.scrollX
+      frames(frameMs, 396)
+      // 960dp/s at 45/46 penetration is about 372dp per 396ms at any frame rate.
+      assertEquals(372f, (scroll.scrollX - first).toFloat(), 12f)
+      tray.clearHover()
+    }
+  }
+
+  @Test fun settingTheLabelTextNeedsNoLayoutPass() {
+    assertFalse(tray.isLayoutRequested)
+    assertEquals(ReactionAction.Select("2"), hover(71f))
+    assertEquals("Item 2", label.text.toString())
+    assertFalse(tray.isLayoutRequested)
+    assertEquals(label.measuredWidth, label.width)
+    assertTrue(label.width > 0)
+    assertEquals(scroll.left + 71f, label.x + label.width / 2f, 1f)
+  }
+
+  @Test fun retargetingAPreviewKeepsItsSpringVelocity() {
+    stepFrames(16)
+    hover(71f)
+    frames(16, 48)
+    val rising = button(1).scaleX
+    assertTrue(rising > 1f && rising < params.style.hoverScale)
+    hover(119f)
+    frames(16, 16)
+    assertTrue(button(1).scaleX > rising)
+    frames(16, 1200)
+    assertEquals(1f, button(1).scaleX, 0.01f)
+    assertEquals(params.style.hoverScale, button(2).scaleX, 0.01f)
+  }
+
+  @Test fun emojiPopFollowsTheOpenDuration() {
+    tray.animateIn()
+    assertEquals(122L, button(0).animate().duration)
+    val slow = ReactionPopupLayout(
+      controller.get(),
+      params.copy(animation = params.animation.copy(openDurationMs = 400L, itemStaggerMs = 0L)),
+    )
+    slow.animateIn()
+    val slowRow = (slow.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup
+    assertEquals(245L, slowRow.getChildAt(0).animate().duration)
+    slow.cancelAnimations()
   }
 
   @Test

@@ -150,4 +150,73 @@ final class ReactionPopupStyleTests: XCTestCase {
       XCTAssertEqual(alpha, CGFloat(expectedAlpha), accuracy: 0.001)
     }
   }
+
+  func testEveryStyleKeyReportsItsOwnKeyAndKind() {
+    let colors = [
+      "backdropColor", "backgroundColor", "borderColor", "itemBackgroundColor", "itemBorderColor",
+      "itemSelectedBackgroundColor", "itemPressedBackgroundColor", "plusBackgroundColor", "plusIconColor",
+      "plusPressedBackgroundColor", "shadowColor", "hoverLabelBackgroundColor", "hoverLabelColor"
+    ]
+    let numbers = [
+      "backdropOpacity", "borderRadius", "borderWidth", "elevation", "emojiFontSize", "emojiPopScale",
+      "itemBorderRadius", "itemBorderWidth", "itemSize", "shadowOffsetX", "shadowOffsetY", "shadowOpacity",
+      "shadowRadius", "hoverScale", "hoverTranslationY", "hoverLabelBorderRadius", "hoverLabelFontSize",
+      "hoverLabelPaddingHorizontal", "hoverLabelPaddingVertical"
+    ]
+    let nonnegatives = ["gap", "paddingHorizontal", "paddingVertical"]
+    XCTAssertEqual(colors.count + numbers.count + nonnegatives.count, 35)
+
+    func assertMessage(_ key: String, _ value: Any, _ message: String, line: UInt = #line) {
+      XCTAssertThrowsError(try parse(["style": [key: value]]), key, line: line) { error in
+        let error = error as? EmojisPopupError
+        XCTAssertEqual(error?.code, "INVALID_PARAMS", key, line: line)
+        XCTAssertEqual(error?.reason, message, line: line)
+      }
+    }
+    for key in colors {
+      assertMessage(key, "#12345", "style.\(key) must be a valid hex color string")
+    }
+    for key in numbers + nonnegatives {
+      assertMessage(key, "1", "style.\(key) must be a finite number")
+    }
+    for key in nonnegatives {
+      assertMessage(key, -1, "style.\(key) must be nonnegative")
+    }
+    assertMessage("itemSize", 0, "style.itemSize must be positive")
+  }
+
+  private func rgba(_ color: UIColor, _ style: UIUserInterfaceStyle) -> [CGFloat] {
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+      .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    return [red, green, blue, alpha]
+  }
+
+  func testDefaultPressedColorScalesTheSelectedAlpha() throws {
+    for options in [[:], ["itemSelectedBackgroundColor": "#11223344"]] as [[String: Any]] {
+      let style = try parse(["style": options]).style
+      for appearance in [UIUserInterfaceStyle.light, .dark] {
+        let selected = rgba(style.itemSelectedBackgroundColor, appearance)
+        let pressed = rgba(style.itemPressedBackgroundColor, appearance)
+        XCTAssertLessThan(selected[3], 0.5)
+        XCTAssertEqual(pressed[3], selected[3] * 0.8, accuracy: 0.001)
+        for channel in 0..<3 {
+          XCTAssertEqual(pressed[channel], selected[channel], accuracy: 0.001)
+        }
+        XCTAssertEqual(rgba(style.plusPressedBackgroundColor, appearance), pressed)
+      }
+    }
+  }
+
+  func testDefaultPlusColorsFollowItemsAndContrastWithTheTray() throws {
+    let dark = try parse([:]).style
+    let light = try parse(["style": ["backgroundColor": "#FFFFFF", "itemBackgroundColor": "#123456"]]).style
+    for appearance in [UIUserInterfaceStyle.light, .dark] {
+      XCTAssertEqual(rgba(dark.plusIconColor, appearance), [1, 1, 1, 0.7])
+      XCTAssertEqual(rgba(light.plusIconColor, appearance), [0, 0, 0, 0.7])
+      XCTAssertEqual(rgba(light.plusBackgroundColor, appearance), rgba(light.itemBackgroundColor, appearance))
+    }
+    let custom = try parse(["style": ["plusIconColor": "#FF0000"]]).style
+    XCTAssertEqual(rgba(custom.plusIconColor, .light), [1, 0, 0, 1])
+  }
 }
