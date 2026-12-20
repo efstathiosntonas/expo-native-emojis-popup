@@ -1,0 +1,144 @@
+version: 3
+requires:
+  platform: android
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        id: overflow-scroll-trigger
+      timeout: 30000
+  - assert:
+      visible:
+        text:
+          equals: No selection yet
+        id: overflow-scroll-result
+  # Measure the open tray so the drag below targets it on any screen size.
+  - tap:
+      id: overflow-scroll-trigger
+  - await: { exists: { text: Dismiss reactions } }
+  - script:
+      path: ../scripts/android-tray-targets.mjs
+      env:
+        TRIGGER_ID: overflow-scroll-trigger
+        TARGETS_KEY: overflow
+  - tool: button
+    args:
+      button: back
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Overflowing tray: hold at the right edge until it auto-scrolls to the plus, which must draw past the side.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.triggerY}}"
+        - type: Move
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.holdY}}"
+          delayMs: 700
+        - type: Move
+          x: "{{output:overflow.midRightX}}"
+          y: "{{output:overflow.midY}}"
+          delayMs: 70
+        - type: Move
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
+          delayMs: 90
+        - type: Move
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
+          delayMs: 2600
+        - type: Up
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          equals: Plus tapped (drag)
+        id: overflow-scroll-result
+  - scroll-to:
+      target:
+        id: edge-hover-trigger
+      direction: down
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Measure the open tray so the drag below targets it on any screen size.
+  - tap:
+      id: edge-hover-trigger
+  - await: { exists: { text: Dismiss reactions } }
+  - script:
+      path: ../scripts/android-tray-targets.mjs
+      env:
+        TRIGGER_ID: edge-hover-trigger
+        TARGETS_KEY: edge
+  - tool: button
+    args:
+      button: back
+  - await: { hidden: { text: Dismiss reactions } }
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Tray that fits: hover the plus at the right edge, then release on it.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: "{{output:edge.triggerX}}"
+          y: "{{output:edge.triggerY}}"
+        - type: Move
+          x: "{{output:edge.triggerX}}"
+          y: "{{output:edge.holdY}}"
+          delayMs: 700
+        - type: Move
+          x: "{{output:edge.midLastX}}"
+          y: "{{output:edge.midY}}"
+          delayMs: 70
+        - type: Move
+          x: "{{output:edge.lastX}}"
+          y: "{{output:edge.rowY}}"
+          delayMs: 90
+        - type: Move
+          x: "{{output:edge.lastX}}"
+          y: "{{output:edge.rowY}}"
+          delayMs: 1500
+        - type: Up
+          x: "{{output:edge.lastX}}"
+          y: "{{output:edge.rowY}}"
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          equals: Plus tapped (drag)
+        id: edge-hover-result
+  - await: { idle: true, stableFor: 400, timeout: 9000 }
+  # Tray that fits: hover the first item at the left edge, then release on it.
+  - tool: gesture-custom
+    args:
+      events:
+        - type: Down
+          x: "{{output:edge.triggerX}}"
+          y: "{{output:edge.triggerY}}"
+        - type: Move
+          x: "{{output:edge.triggerX}}"
+          y: "{{output:edge.holdY}}"
+          delayMs: 700
+        - type: Move
+          x: "{{output:edge.midFirstX}}"
+          y: "{{output:edge.midY}}"
+          delayMs: 70
+        - type: Move
+          x: "{{output:edge.firstX}}"
+          y: "{{output:edge.rowY}}"
+          delayMs: 90
+        - type: Move
+          x: "{{output:edge.firstX}}"
+          y: "{{output:edge.rowY}}"
+          delayMs: 1500
+        - type: Up
+          x: "{{output:edge.firstX}}"
+          y: "{{output:edge.rowY}}"
+          delayMs: 100
+  - await:
+      visible:
+        text:
+          matches: Like \(drag\)$
+        id: edge-hover-result
