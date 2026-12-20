@@ -62,11 +62,6 @@ steps:
       target:
         id: edge-hover-trigger
       direction: down
-  # Edge Hover is the last card, so scroll to the end to open its tray at the same place on every run.
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
   - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Measure the open tray so the drag below targets it on any screen size.
   - tap:
