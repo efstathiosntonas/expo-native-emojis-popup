@@ -219,10 +219,15 @@ final class ReactionPopupInputTests: XCTestCase {
 
     // Idle starts once the open and entrance animations have finished.
     waitForOpen(overlay)
-    // A 30 Hz display link would tick about 15 times here.
-    let checks = overlay.hostCheckCount
-    spinRunLoop(0.5)
-    XCTAssertLessThan(overlay.hostCheckCount - checks, 5)
+    // Outside wakes only add checks; periodic work of ours (30 Hz: ~15) shows in every window.
+    var quietest = Int.max
+    let deadline = Date().addingTimeInterval(5)
+    repeat {
+      let checks = overlay.hostCheckCount
+      spinRunLoop(0.5)
+      quietest = min(quietest, overlay.hostCheckCount - checks)
+    } while quietest >= 5 && Date() < deadline
+    XCTAssertLessThan(quietest, 5)
 
     f.anchor.removeFromSuperview()
     spinRunLoop(0.05)
