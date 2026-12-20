@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const serial = process.env.ARGENT_DEVICE_ID;
 const triggerId = process.env.TRIGGER_ID;
 const key = process.env.TARGETS_KEY;
+const itemLabel = process.env.ITEM;
 if (!serial) throw new Error('ARGENT_DEVICE_ID is not set');
 if (!triggerId || !key) throw new Error('TRIGGER_ID and TARGETS_KEY are required');
 
@@ -42,7 +43,12 @@ const v = viewportLine
 // A finger 2% of the screen inside a viewport edge is in the auto-scroll zone on any width.
 const left = v.left + 0.02;
 const right = v.left + v.w - 0.02;
+const item = itemLabel && items.find((l) => l.includes(`"${itemLabel}"`));
+if (itemLabel && !item) throw new Error(`tray item not found: ${itemLabel}`);
+const picked = item ? box(item) : first;
 globalThis.output[key] = {
+  itemX: round(picked.x),
+  midItemX: round((t.x + picked.x) / 2),
   triggerX: round(t.x),
   triggerY: round(t.y),
   holdY: round(t.y - 0.001),

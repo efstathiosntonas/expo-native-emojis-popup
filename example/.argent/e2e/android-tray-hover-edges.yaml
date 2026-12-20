@@ -25,7 +25,6 @@ steps:
     args:
       button: back
   - await: { hidden: { text: Dismiss reactions } }
-  - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Overflowing tray: hold at the right edge until it auto-scrolls to the plus, which must draw past the side.
   - tool: gesture-custom
     args:
@@ -62,7 +61,6 @@ steps:
       target:
         id: edge-hover-trigger
       direction: down
-  - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Measure the open tray so the drag below targets it on any screen size.
   - tap:
       id: edge-hover-trigger
@@ -76,7 +74,6 @@ steps:
     args:
       button: back
   - await: { hidden: { text: Dismiss reactions } }
-  - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Tray that fits: hover the plus at the right edge, then release on it.
   - tool: gesture-custom
     args:
@@ -109,7 +106,6 @@ steps:
         text:
           equals: Plus tapped (drag)
         id: edge-hover-result
-  - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Tray that fits: hover the first item at the left edge, then release on it.
   - tool: gesture-custom
     args:
