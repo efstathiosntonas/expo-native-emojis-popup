@@ -57,7 +57,7 @@ class ReactionPopupLayout(
   private val hoverLabelView: HoverLabelView
   private var labelVisible = false
   private val scrollView: HorizontalScrollView
-  private val row: LinearLayout
+  private val row: PreviewRow
   private val location = IntArray(2)
 
   private var trackingDrag = false
@@ -99,7 +99,7 @@ class ReactionPopupLayout(
       layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
     }
 
-    row = LinearLayout(context).apply {
+    row = PreviewRow(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       clipChildren = false
@@ -448,6 +448,8 @@ class ReactionPopupLayout(
     if (hoveredTarget === target) return
     val previous = hoveredTarget
     hoveredTarget = target
+    row.lifted = target
+    scrollView.invalidate()
     previous?.let { animatePreview(it, active = false) }
     if (target != null) {
       if (params.haptics.onHover) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -644,14 +646,43 @@ private class ReactionButton(context: Context, val action: ReactionAction) : Tex
   }
 }
 
+// Draws every item except the lifted one, which the scroll view draws past its clip.
+private class PreviewRow(context: Context) : LinearLayout(context) {
+  var lifted: View? = null
+    set(value) {
+      if (field === value) return
+      field = value
+      invalidate()
+    }
+
+  override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
+    if (child === lifted) false else super.drawChild(canvas, child, drawingTime)
+
+  fun drawLifted(canvas: Canvas, drawingTime: Long) {
+    val child = lifted ?: return
+    if (child.parent === this && child.visibility == VISIBLE) super.drawChild(canvas, child, drawingTime)
+  }
+}
+
 private class LiftClippingScrollView(
   context: Context,
   private val verticalOverhang: Int,
 ) : HorizontalScrollView(context) {
   override fun dispatchDraw(canvas: Canvas) {
+    val top = (scrollY - verticalOverhang).toFloat()
+    val bottom = (scrollY + height).toFloat()
     val save = canvas.save()
-    canvas.clipRect(scrollX, scrollY - verticalOverhang, scrollX + width, scrollY + height)
+    canvas.clipRect(scrollX.toFloat(), top, (scrollX + width).toFloat(), bottom)
     super.dispatchDraw(canvas)
     canvas.restoreToCount(save)
+
+    // Only the hovered item may extend past the tray's sides while it is scaled and lifted.
+    val row = getChildAt(0) as? PreviewRow ?: return
+    if (row.lifted == null || row.visibility != VISIBLE) return
+    val lifted = canvas.save()
+    canvas.clipRect(-Float.MAX_VALUE / 2f, top, Float.MAX_VALUE / 2f, bottom)
+    canvas.translate(row.left.toFloat() - row.scrollX, row.top.toFloat() - row.scrollY)
+    row.drawLifted(canvas, drawingTime)
+    canvas.restoreToCount(lifted)
   }
 }
