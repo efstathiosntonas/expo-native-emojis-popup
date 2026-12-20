@@ -42,12 +42,37 @@ final class ReactionPopupContentViewTests: XCTestCase {
       try button(named: "Item \(number)")
     }
 
+    // Hovered buttons move out of the scroll view, so search the whole tray.
+    var buttons: [UIButton] {
+      func collect(_ view: UIView) -> [UIButton] {
+        view.subviews.flatMap { ($0 as? UIButton).map { [$0] } ?? collect($0) }
+      }
+      return collect(view)
+    }
+
     func button(named name: String) throws -> UIButton {
-      try XCTUnwrap(scroll.subviews.first { $0.accessibilityLabel == name } as? UIButton)
+      try XCTUnwrap(buttons.first { $0.accessibilityLabel == name })
     }
 
     func button(id: String) throws -> UIButton {
-      try XCTUnwrap(scroll.subviews.first { $0.accessibilityIdentifier == id } as? UIButton)
+      try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == id })
+    }
+
+    // The button's drawn frame in tray coordinates, cut by every clipping ancestor.
+    func visibleFrame(_ button: UIView) -> CGRect {
+      var rect = button.layer.convert(button.layer.bounds, to: view.layer)
+      var ancestor = button.superview
+      while let current = ancestor, current !== view {
+        if let mask = current.layer.mask as? CAShapeLayer, let path = mask.path {
+          let box = path.boundingBoxOfPath.offsetBy(dx: mask.frame.minX, dy: mask.frame.minY)
+          rect = rect.intersection(current.layer.convert(box, to: view.layer))
+        }
+        if current.clipsToBounds {
+          rect = rect.intersection(current.layer.convert(current.layer.bounds, to: view.layer))
+        }
+        ancestor = current.superview
+      }
+      return rect
     }
 
     func plus() throws -> UIButton {
@@ -463,5 +488,55 @@ final class ReactionPopupContentViewTests: XCTestCase {
       }
       XCTAssertEqual(group.duration, 0.1 + stagger + 0.18, accuracy: 0.001)
     }
+  }
+
+  @MainActor
+  func testHoveredEdgeItemsDrawPastTheTraySides() throws {
+    let tray = try Tray(ids: ["1", "2", "3"], width: 192)
+    let width = tray.view.bounds.width
+    for (button, outside) in [(try tray.plus(), { (r: CGRect) in r.maxX > width }), (try tray.item(1), { $0.minX < 0 })] {
+      _ = tray.hover(button)
+      let drawn = button.layer.convert(button.layer.bounds, to: tray.view.layer)
+      XCTAssertEqual(drawn.width, 84, accuracy: 0.01)
+      XCTAssertTrue(outside(drawn), "\(drawn)")
+      XCTAssertEqual(tray.visibleFrame(button), drawn)
+    }
+  }
+
+  @MainActor
+  func testScrolledNeighborsStayClippedWhileTheEdgeItemLifts() throws {
+    let tray = try Tray()
+    tray.scroll.contentOffset.x = 54
+    let edge = try tray.item(2)
+    let hidden = try tray.item(1)
+    let partial = try tray.item(8)
+    XCTAssertEqual(tray.hover(edge), .select("2"))
+    let drawn = edge.layer.convert(edge.layer.bounds, to: tray.view.layer)
+    XCTAssertLessThan(drawn.minX, 0)
+    XCTAssertEqual(tray.visibleFrame(edge), drawn)
+    XCTAssertTrue(tray.visibleFrame(hidden).isEmpty, "\(tray.visibleFrame(hidden))")
+    let cut = tray.visibleFrame(partial)
+    XCTAssertEqual(cut.maxX, 260, accuracy: 0.01)
+    XCTAssertLessThan(cut.width, 42)
+    XCTAssertEqual(tray.hover(at: CGPoint(x: edge.center.x, y: 31)), .select("2"))
+  }
+
+  @MainActor
+  func testReturningButtonSettlesBackIntoTheClippedRowInOrder() async throws {
+    try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "Reduce Motion settles at once")
+    let tray = try Tray()
+    let first = try tray.item(3)
+    XCTAssertEqual(tray.hover(first), .select("3"))
+    XCTAssertEqual(tray.hover(try tray.item(4)), .select("4"))
+    tray.view.clearHover()
+    XCTAssertFalse(first.superview === tray.scroll)
+    let deadline = Date().addingTimeInterval(3)
+    while tray.scroll.subviews.compactMap({ $0 as? UIButton }).count < 9 && Date() < deadline {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    let order = tray.scroll.subviews.compactMap { $0.accessibilityIdentifier }
+    XCTAssertEqual(order, (1...8).map(String.init) + ["emojis-popup-plus"])
+    XCTAssertTrue(tray.visibleFrame(first).width > 0)
+    XCTAssertEqual(tray.hover(first), .select("3"))
   }
 }

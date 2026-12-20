@@ -17,6 +17,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   private let scrollClipView = UIView()
   private let scrollMask = CAShapeLayer()
   private let scrollView = UIScrollView()
+  private let liftedView = ReactionPopupLiftedView()
   private let actionHandler: (Action) -> Void
   private var orderedButtons: [ReactionPopupActionButton] = []
   private var hoveredButton: ReactionPopupActionButton?
@@ -79,6 +80,9 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     scrollClipView.layer.mask = scrollMask
     scrollClipView.addSubview(scrollView)
     addSubview(scrollClipView)
+    // Hovered and returning buttons draw here, outside the side clip, in content coordinates.
+    liftedView.clipsToBounds = false
+    addSubview(liftedView)
 
     hoverLabel.alpha = 0
     addSubview(hoverLabel)
@@ -112,6 +116,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
     scrollClipView.frame = bounds
     scrollView.frame = bounds
+    liftedView.frame = bounds
 
     // Clip sides/bottom to the popup; keep the top open far enough for the lift.
     let maskRect = CGRect(
@@ -155,10 +160,12 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
       let maxOffsetX = contentWidth - bounds.width
       scrollView.contentOffset.x = max(0, maxOffsetX - (isFirstLayout ? 0 : distanceFromEnd))
     }
+    liftedView.bounds.origin = scrollView.contentOffset
     positionHoverLabel()
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    liftedView.bounds.origin = scrollView.contentOffset
     if autoScrollLink != nil {
       refreshHover()
     } else {
@@ -390,6 +397,8 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
 
     if let button {
       button.alpha = 1
+      button.returnToken += 1
+      if button.superview !== liftedView { liftedView.addSubview(button) }
       animateHover(button, hovered: true)
       if params.haptics.onHover {
         hoverHaptic.selectionChanged()
@@ -415,6 +424,7 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     if UIAccessibility.isReduceMotionEnabled {
       layer.transform = target
       layer.removeAnimation(forKey: Self.buttonAnimationKey)
+      if !hovered { settle(button) }
       return
     }
 
@@ -440,7 +450,28 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     let returning = CAAnimationGroup()
     returning.animations = [spring, depth]
     returning.duration = spring.duration
+    button.returnToken += 1
+    let token = button.returnToken
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak self, weak button] in
+      guard let self, let button, button.returnToken == token else { return }
+      self.settle(button)
+    }
     layer.add(returning, forKey: Self.buttonAnimationKey)
+    CATransaction.commit()
+  }
+
+  // Returns a lifted button to the clipped row, in its original order.
+  private func settle(_ button: ReactionPopupActionButton) {
+    guard button !== hoveredButton, button.superview === liftedView,
+          let index = orderedButtons.firstIndex(where: { $0 === button }) else { return }
+    if let previous = orderedButtons[..<index].last(where: { $0.superview === scrollView }) {
+      scrollView.insertSubview(button, aboveSubview: previous)
+    } else if let next = orderedButtons[(index + 1)...].first(where: { $0.superview === scrollView }) {
+      scrollView.insertSubview(button, belowSubview: next)
+    } else {
+      scrollView.addSubview(button)
+    }
   }
 
   private func positionHoverLabel() {
@@ -557,6 +588,13 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
   }
 }
 
+private final class ReactionPopupLiftedView: UIView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
+  }
+}
+
 private final class ReactionPopupHoverLabel: UIView {
   private let label = UILabel()
   private let paddingH: CGFloat
@@ -597,6 +635,7 @@ private final class ReactionPopupHoverLabel: UIView {
 
 private final class ReactionPopupActionButton: UIButton {
   let popupAction: ReactionPopupContentView.Action
+  var returnToken = 0
 
   // UIView.frame is undefined during a nonidentity transform. Drag targets stay at rest.
   var restingFrame: CGRect {
