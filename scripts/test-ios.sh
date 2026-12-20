@@ -21,6 +21,9 @@ if [[ -z "$device" ]]; then
   ')
 fi
 
+# A cold simulator still settling after boot starves the timing tests.
+xcrun simctl bootstatus "$device" -b >/dev/null
+
 xcodebuild test -scheme ReactionPopup-Package \
   -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO "$@"
