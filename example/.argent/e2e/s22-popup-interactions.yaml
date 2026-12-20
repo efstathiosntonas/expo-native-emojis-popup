@@ -6,17 +6,34 @@ steps:
   - await:
       visible:
         id: dual-mode-trigger
+  - scroll-to:
+      target:
+        id: dual-mode-result
+      direction: down
+  - script:
+      path: ../scripts/android-measure.mjs
+      env:
+        TARGETS: dual=id:dual-mode-trigger
+        TARGETS_KEY: dual
   # A stationary hold must work without any intervening MOVE events.
   - tool: gesture-custom
     args:
       events:
         - type: Down
-          x: 0.39
-          y: 0.785
+          x: "{{output:dual.dualX}}"
+          y: "{{output:dual.dualY}}"
         - type: Up
-          x: 0.39
-          y: 0.785
+          x: "{{output:dual.dualX}}"
+          y: "{{output:dual.dualY}}"
           delayMs: 850
+  # Measure the open tray so the drags below target it on any screen size.
+  - await: { exists: { text: Dismiss reactions } }
+  - script:
+      path: ../scripts/android-tray-targets.mjs
+      env:
+        TRIGGER_ID: dual-mode-trigger
+        TARGETS_KEY: dualTray
+        ITEM: Love
   - tap:
       text: Wow
   - assert:
@@ -33,27 +50,27 @@ steps:
     args:
       events:
         - type: Down
-          x: 0.39
-          y: 0.785
+          x: "{{output:dualTray.triggerX}}"
+          y: "{{output:dualTray.triggerY}}"
         - type: Move
-          x: 0.39
-          y: 0.78
+          x: "{{output:dualTray.triggerX}}"
+          y: "{{output:dualTray.holdY}}"
           delayMs: 760
         - type: Move
-          x: 0.35
-          y: 0.75
+          x: "{{output:dualTray.midItemX}}"
+          y: "{{output:dualTray.midY}}"
           delayMs: 50
         - type: Move
-          x: 0.28
-          y: 0.72
+          x: "{{output:dualTray.itemX}}"
+          y: "{{output:dualTray.rowY}}"
           delayMs: 50
         - type: Move
-          x: 0.25
-          y: 0.705
+          x: "{{output:dualTray.itemX}}"
+          y: "{{output:dualTray.rowY}}"
           delayMs: 50
         - type: Up
-          x: 0.25
-          y: 0.705
+          x: "{{output:dualTray.itemX}}"
+          y: "{{output:dualTray.rowY}}"
           delayMs: 240
   - assert:
       visible:
@@ -85,23 +102,28 @@ steps:
     args:
       events:
         - type: Down
-          x: 0.39
-          y: 0.785
+          x: "{{output:dualTray.triggerX}}"
+          y: "{{output:dualTray.triggerY}}"
         - type: Up
-          x: 0.39
-          y: 0.785
+          x: "{{output:dualTray.triggerX}}"
+          y: "{{output:dualTray.triggerY}}"
           delayMs: 850
   - await: { visible: { text: { equals: Like } } }
   - await: { exists: { text: Dismiss reactions } }
-  - tap:
-      x: 0.1
-      y: 0.24
+  - tool: gesture-tap
+    args:
+      x: "{{output:dualTray.backdropX}}"
+      y: "{{output:dualTray.backdropY}}"
   - await: { hidden: { text: Dismiss reactions } }
   - await: { hidden: { text: { equals: Like } } }
   - assert:
       visible:
         id: dual-mode-result
         text: { equals: Plus tapped (tap) }
+  - scroll-to:
+      target:
+        id: theme-toggle
+      direction: up
   - tap:
       id: theme-toggle
   - tap:
@@ -109,52 +131,67 @@ steps:
   - await:
       visible:
         text: Like
+  - await: { exists: { text: Dismiss reactions } }
+  - script:
+      path: ../scripts/android-tray-targets.mjs
+      env:
+        TRIGGER_ID: overflow-scroll-trigger
+        TARGETS_KEY: overflow
   - scroll-to:
       target:
         text: Star Struck
       direction: right
-      from: { x: 0.835, y: 0.345 }
+      from: { text: { equals: Angry } }
   - tap:
       text: Star Struck
   - assert:
       visible:
         text: 🤩  Star Struck (tap)
+  # Hold at the right edge until the tray auto-scrolls to its end, keeping the finger down.
   - tool: gesture-custom
     args:
       events:
         - type: Down
-          x: 0.41
-          y: 0.427
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.triggerY}}"
         - type: Move
-          x: 0.41
-          y: 0.426
+          x: "{{output:overflow.triggerX}}"
+          y: "{{output:overflow.holdY}}"
           delayMs: 650
         - type: Move
-          x: 0.65
-          y: 0.38
+          x: "{{output:overflow.midRightX}}"
+          y: "{{output:overflow.midY}}"
           delayMs: 70
         - type: Move
-          x: 0.921
-          y: 0.345
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 90
         - type: Move
-          x: 0.921
-          y: 0.345
+          x: "{{output:overflow.rightX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 2800
+  - script:
+      path: ../scripts/android-measure.mjs
+      env:
+        TARGETS: star=text:Star Struck
+        TARGETS_KEY: star
+  - tool: gesture-custom
+    args:
+      events:
         - type: Move
-          x: 0.739
-          y: 0.345
+          x: "{{output:star.starX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 120
         - type: Up
-          x: 0.739
-          y: 0.345
+          x: "{{output:star.starX}}"
+          y: "{{output:overflow.rowY}}"
           delayMs: 180
   - assert:
       visible:
         text: 🤩  Star Struck (drag)
   - scroll-to:
       target:
-        id: facebook-trigger
+        id: facebook-result
       direction: down
   - tap:
       id: facebook-trigger
@@ -173,7 +210,7 @@ steps:
         text: 😂  Haha
   - scroll-to:
       target:
-        id: dark-trigger
+        id: dark-result
       direction: down
   - tap:
       id: dark-trigger
@@ -184,7 +221,7 @@ steps:
         text: 😢  Sad
   - scroll-to:
       target:
-        id: colorful-trigger
+        id: colorful-result
       direction: down
   - tap:
       id: colorful-trigger

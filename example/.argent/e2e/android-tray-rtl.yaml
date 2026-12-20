@@ -29,7 +29,6 @@ steps:
     args:
       button: back
   - await: { hidden: { text: Dismiss reactions } }
-  - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Mirrored row: the first item, Like, sits at the right edge.
   - tool: gesture-custom
     args:
@@ -62,7 +61,6 @@ steps:
         text:
           matches: Like \(drag\)$
         id: overflow-scroll-result
-  - await: { idle: true, stableFor: 400, timeout: 9000 }
   # Holding at the left edge auto-scrolls toward the end of the RTL row.
   - tool: gesture-custom
     args:

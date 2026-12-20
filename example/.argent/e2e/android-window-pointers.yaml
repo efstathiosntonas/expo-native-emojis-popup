@@ -6,44 +6,21 @@ steps:
   - await:
       visible:
         id: dual-mode-trigger
-  # Scroll to the end, then pull the rows to a fixed spot just above where the keyboard will be.
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
-  - tool: gesture-swipe
-    args: { fromX: 0.5, fromY: 0.8, toX: 0.5, toY: 0.3 }
-  - await: { idle: true, stableFor: 400, timeout: 5000 }
-  - tool: gesture-custom
-    args:
-      events:
-        - { type: Down, x: 0.5, y: 0.12 }
-        - { type: Move, x: 0.5, y: 0.22, delayMs: 150 }
-        - { type: Move, x: 0.5, y: 0.32, delayMs: 150 }
-        - { type: Move, x: 0.5, y: 0.42, delayMs: 150 }
-        - { type: Move, x: 0.5, y: 0.525, delayMs: 150 }
-        - { type: Move, x: 0.5, y: 0.525, delayMs: 400 }
-        - { type: Up, x: 0.5, y: 0.525, delayMs: 100 }
-  - tool: gesture-custom
-    args:
-      events:
-        - { type: Down, x: 0.5, y: 0.1 }
-        - { type: Move, x: 0.5, y: 0.16, delayMs: 150 }
-        - { type: Move, x: 0.5, y: 0.22, delayMs: 150 }
-        - { type: Move, x: 0.5, y: 0.22, delayMs: 400 }
-        - { type: Up, x: 0.5, y: 0.22, delayMs: 100 }
+  - scroll-to:
+      target:
+        id: chat-input
+      direction: down
+  - script:
+      path: ../scripts/android-measure.mjs
+      env:
+        TARGETS: rowA=text:Message A,input=id:chat-input
+        TARGETS_KEY: rows
   # Control: a one-finger hold opens the tray.
   - tool: gesture-custom
     args:
       events:
-        - { type: Down, x: 0.297, y: 0.48 }
-        - { type: Up, x: 0.297, y: 0.48, delayMs: 850 }
+        - { type: Down, x: "{{output:rows.rowAX}}", y: "{{output:rows.rowAY}}" }
+        - { type: Up, x: "{{output:rows.rowAX}}", y: "{{output:rows.rowAY}}", delayMs: 850 }
   - tap:
       text:
         equals: Like
@@ -56,8 +33,8 @@ steps:
   - tool: gesture-custom
     args:
       events:
-        - { type: Down, x: 0.297, y: 0.48, x2: 0.5, y2: 0.56 }
-        - { type: Up, x: 0.297, y: 0.48, x2: 0.5, y2: 0.56, delayMs: 900 }
+        - { type: Down, x: "{{output:rows.rowAX}}", y: "{{output:rows.rowAY}}", x2: "{{output:rows.inputX}}", y2: "{{output:rows.inputY}}" }
+        - { type: Up, x: "{{output:rows.rowAX}}", y: "{{output:rows.rowAY}}", x2: "{{output:rows.inputX}}", y2: "{{output:rows.inputY}}", delayMs: 900 }
   - await:
       idle: true
       stableFor: 400
