@@ -372,8 +372,10 @@ final class ReactionPopupContentView: UIView, UIScrollViewDelegate {
     if let button {
       button.alpha = 1
       animateHover(button, hovered: true)
-      hoverHaptic.selectionChanged()
-      hoverHaptic.prepare()
+      if params.haptics.onHover {
+        hoverHaptic.selectionChanged()
+        hoverHaptic.prepare()
+      }
 
       if params.showLabels, case .select = button.popupAction, let name = button.accessibilityLabel {
         hoverLabel.configure(text: name, style: params.style)

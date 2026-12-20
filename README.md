@@ -81,14 +81,14 @@ Wrap a trigger element with `EmojisPopup` for gesture-driven interaction:
 
 ```tsx
 import { EmojisPopup } from 'expo-native-emojis-popup';
-import type { ShowReactionPopupParams } from 'expo-native-emojis-popup';
+import type { EmojisPopupDragParams } from 'expo-native-emojis-popup';
 
 function MessageBubble({ message }) {
   const anchorId = `message-${message.id}`;
   
-  const dragParams: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'> = {
-    anchorId,
-    haptics: { onOpen: true, onSelect: true },
+  // The wrapper fills in anchorId from its own prop.
+  const dragParams: EmojisPopupDragParams = {
+    haptics: { onHover: true, onOpen: true, onSelect: true },
     items: [
       { emoji: '❤️', emoji_name: 'Red Heart', id: 'heart' },
       { emoji: '👍', emoji_name: 'Thumbs Up', id: 'thumbsup' },
@@ -119,8 +119,10 @@ function MessageBubble({ message }) {
 import { EmojisPopup, EmojisPopupModule } from 'expo-native-emojis-popup';
 import type {
   DragDismissEvent,
+  DragParamsErrorEvent,
   DragPlusEvent,
   DragSelectEvent,
+  EmojisPopupDragParams,
   EmojisPopupModuleType,
   EmojisPopupProps,
   NativeReactionPopupAnimation,
@@ -205,6 +207,7 @@ type ShowReactionPopupParams = {
   dismissOnDragOut?: boolean;
   edgePadding?: number;
   haptics?: {
+    onHover?: boolean;
     onOpen?: boolean;
     onPlus?: boolean;
     onSelect?: boolean;
@@ -214,7 +217,7 @@ type ShowReactionPopupParams = {
   onOpen?: () => void;
   plusAccessibilityLabel?: string;
   plusEnabled?: boolean;
-  preferredPlacement?: 'above' | 'below' | 'auto';
+  preferredPlacement?: 'above' | 'below' | 'auto'; // 'above' is an alias of 'auto'
   selectedId?: string | null;
   showLabels?: boolean;
   hideLabelsInSafeArea?: boolean;
@@ -259,6 +262,10 @@ type NativeReactionPopupErrorCode =
 
 Presents the reaction popup anchored to a native view. Returns a promise that resolves when the user selects a reaction, taps plus, or dismisses the popup.
 
+`onOpen` runs once the popup is on screen. It never runs when `show()` rejects (for example with `ANCHOR_NOT_FOUND`). `onClose` runs once in every case.
+
+Only one popup is on screen at a time, across all windows. Opening a popup, with `show()` or with a long press, dismisses the previous one, and the previous `show()` resolves with `{ type: 'dismiss' }`.
+
 **Parameters:**
 
 | Name | Type | Description |
@@ -282,11 +289,11 @@ The result is a discriminated union:
 | dismissOnBackdropPress | `boolean` | `true` | Dismiss when tapping outside the popup |
 | dismissOnDragOut | `boolean` | `false` | Dismiss when drag is released outside the popup (by default the popup stays open and converts to tap mode) |
 | edgePadding | `number` | `12` | Minimum distance from screen edges |
-| haptics | `NativeReactionPopupHaptics` | all `false` | Haptic feedback configuration |
+| haptics | `NativeReactionPopupHaptics` | all `false` | Haptic feedback on open (`onOpen`), select (`onSelect`), plus (`onPlus`), and each time a drag moves onto another item (`onHover`) |
 | items | `NativeReactionPopupItem[]` | required | Array of emoji items to display |
 | plusAccessibilityLabel | `string` | `'More reactions'` | Accessibility label for the plus button |
 | plusEnabled | `boolean` | `false` | Show the plus button for "more reactions" (see [Companion: expo-native-sheet-emojis](#companion-expo-native-sheet-emojis)) |
-| preferredPlacement | `'above' \| 'below' \| 'auto'` | `'auto'` | Preferred popup position relative to anchor |
+| preferredPlacement | `'above' \| 'below' \| 'auto'` | `'auto'` | Preferred popup position relative to anchor. `'above'` is an alias of `'auto'` |
 | selectedId | `string \| null` | `null` | ID of the currently selected reaction |
 | showLabels | `boolean` | `true` | Show emoji name labels on hover during drag gestures |
 | hideLabelsInSafeArea | `boolean` | `true` | Hide hover labels when they would overlap the safe area (notch/status bar). Useful when the popup appears near the top of the screen and the scaled emoji + label would clip under the notch |
@@ -308,9 +315,10 @@ A declarative React component that wraps a trigger element and manages popup pre
 |-|-|-|-|
 | anchorId | `string` | required | Unique identifier for this wrapper view |
 | children | `React.ReactElement` | required | Trigger element to wrap |
-| dragParams | `Omit<ShowReactionPopupParams, 'onOpen' \| 'onClose'>` | -- | Popup configuration for drag gesture mode |
+| dragParams | `EmojisPopupDragParams` | -- | Popup configuration for drag gesture mode. The wrapper sets `anchorId` to its own prop, so you can omit it |
 | gestureMode | `'none' \| 'longPressDrag'` | `'none'` | Gesture handling mode |
 | onDragDismiss | `(event: DragDismissEvent) => void` | -- | Called when drag ends without selection |
+| onDragParamsError | `(event: DragParamsErrorEvent) => void` | -- | Called when native rejects `dragParams`, with `{ code, message }` as in `show()` rejections. Long press stays off until the params are valid. Without a handler, development builds log a warning |
 | onDragPlus | `(event: DragPlusEvent) => void` | -- | Called when plus button is reached via drag |
 | onDragSelect | `(event: DragSelectEvent) => void` | -- | Called when a reaction is selected via drag |
 | onTap | `(event: TapEvent) => void` | -- | Called when the user taps (press shorter than long-press threshold) in `longPressDrag` mode. Use this to open the modal popup via `EmojisPopupModule.show()` so the same button supports both interactions |
@@ -342,7 +350,6 @@ function ReactionButton({ postId, currentReaction }) {
       anchorId,
       items: REACTIONS,
       selectedId: currentReaction,
-      preferredPlacement: 'above',
       haptics: { onOpen: true, onSelect: true },
     });
     if (result.type === 'select') onReact(result.id);
@@ -351,7 +358,7 @@ function ReactionButton({ postId, currentReaction }) {
   return (
     <EmojisPopup
       anchorId={anchorId}
-      dragParams={{ anchorId, items: REACTIONS, selectedId: currentReaction, preferredPlacement: 'above' }}
+      dragParams={{ items: REACTIONS, selectedId: currentReaction }}
       gestureMode="longPressDrag"
       onDragSelect={(e) => onReact(e.nativeEvent.id)}
       onDragDismiss={() => {}}
@@ -370,7 +377,7 @@ function ReactionButton({ postId, currentReaction }) {
 The `preferredPlacement` option controls where the popup appears relative to the anchor view:
 
 - **`auto`** (default) -- Prefers placing the popup above the anchor. Falls back to below if there is not enough space above.
-- **`above`** -- Always positions above the anchor if space permits.
+- **`above`** -- An alias of `auto`. It behaves exactly the same.
 - **`below`** -- Always positions below the anchor if space permits.
 
 All placement modes respect safe area insets and the `edgePadding` value to ensure the popup stays within visible bounds.

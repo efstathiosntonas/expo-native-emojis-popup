@@ -1,4 +1,4 @@
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule, type EventSubscription } from 'expo-modules-core';
 
 import type {
   NativeReactionPopupCloseResult,
@@ -7,9 +7,11 @@ import type {
 } from './ExpoNativeEmojisPopup.types';
 
 interface NativeEmojisPopupModule {
+  addListener(event: 'onOpen', listener: (event: { requestId: string }) => void): EventSubscription;
   dismiss(): Promise<void>;
   show(
-    params: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'>
+    params: Omit<ShowReactionPopupParams, 'onOpen' | 'onClose'>,
+    requestId: string | null
   ): Promise<NativeReactionPopupResult>;
 }
 
@@ -19,6 +21,7 @@ export interface EmojisPopupModuleType {
 }
 
 let cachedModule: NativeEmojisPopupModule | null = null;
+let lastRequestId = 0;
 
 function getModule(): NativeEmojisPopupModule {
   if (cachedModule == null) {
@@ -58,12 +61,24 @@ const EmojisPopupModule: EmojisPopupModuleType = {
   async show(params) {
     const { onOpen, onClose, ...nativeParams } = params;
     let result: NativeReactionPopupResult = { type: 'dismiss' };
+    let opened: EventSubscription | undefined;
     try {
-      const pending = getModule().show(nativeParams);
-      if (onOpen) void notify('onOpen', onOpen);
-      result = await pending;
+      const native = getModule();
+      let requestId: string | null = null;
+      if (onOpen) {
+        const id = String(++lastRequestId);
+        requestId = id;
+        opened = native.addListener('onOpen', (event) => {
+          if (event.requestId !== id) return;
+          opened?.remove();
+          opened = undefined;
+          void notify('onOpen', onOpen);
+        });
+      }
+      result = await native.show(nativeParams, requestId);
       return result;
     } finally {
+      opened?.remove();
       if (onClose) void notify('onClose', onClose, toCloseResult(result));
     }
   },

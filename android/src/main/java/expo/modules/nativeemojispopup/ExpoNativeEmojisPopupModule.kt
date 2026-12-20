@@ -9,9 +9,13 @@ class ExpoNativeEmojisPopupModule : Module() {
     ModuleDefinition {
       Name("ExpoNativeEmojisPopup")
 
-      AsyncFunction("show") Coroutine { params: Map<String, Any?> ->
+      Events("onOpen")
+
+      AsyncFunction("show") Coroutine { params: Map<String, Any?>, requestId: String? ->
         val showParams = ReactionPopupShowParams.fromMap(params)
-        ReactionPopupPresenter.show({ appContext.currentActivity }, showParams)
+        ReactionPopupPresenter.show({ appContext.currentActivity }, showParams) {
+          requestId?.let { sendEvent("onOpen", mapOf("requestId" to it)) }
+        }
       }
 
       AsyncFunction("dismiss") Coroutine { ->

@@ -1,0 +1,125 @@
+version: 3
+steps:
+  - launch: expo.modules.nativeemojispopup.example
+  - await:
+      visible:
+        text:
+          equals: expo-native-emojis-popup
+  - scroll-to:
+      target:
+        id: contract-log
+      direction: down
+  # A rejected show() closes without calling onOpen.
+  - tap:
+      id: contract-missing-show
+  - await:
+      text:
+        in:
+          id: contract-log
+        equals: close:dismiss > reject:ANCHOR_NOT_FOUND
+  # onOpen runs once the popup is on screen.
+  - tap:
+      id: contract-trigger
+  - await:
+      visible:
+        text:
+          equals: Love
+  - assert:
+      text:
+        in:
+          id: contract-log
+        equals: open
+  - tap:
+      text:
+        equals: Love
+  - await:
+      text:
+        in:
+          id: contract-log
+        equals: open > close:select > resolve:select
+  - await:
+      hidden:
+        text:
+          equals: Love
+  # dragParams without anchorId still open on long press.
+  - long-press:
+      on:
+        id: contract-trigger
+      duration: 850
+  - await:
+      visible:
+        text:
+          equals: Haha
+  - tap:
+      text:
+        equals: Haha
+  - await:
+      text:
+        in:
+          id: contract-result
+        equals: drag:haha
+  - await:
+      hidden:
+        text:
+          equals: Haha
+  # Invalid dragParams are reported and no drag starts. iOS may open the tap popup instead.
+  - tap:
+      id: contract-invalid-toggle
+  - await:
+      text:
+        in:
+          id: contract-error
+        contains: EMPTY_ITEMS
+  - long-press:
+      on:
+        id: contract-trigger
+      duration: 850
+  - await:
+      idle: true
+      stableFor: 400
+      timeout: 9000
+  - when:
+      visible:
+        text:
+          equals: Wow
+    steps:
+      - tap:
+          text:
+            equals: Wow
+  - await:
+      hidden:
+        text:
+          equals: Wow
+  - assert:
+      text:
+        in:
+          id: contract-result
+        equals: drag:haha
+  - tap:
+      id: contract-invalid-toggle
+  - await:
+      text:
+        in:
+          id: contract-error
+        equals: No dragParams error
+  - long-press:
+      on:
+        id: contract-trigger
+      duration: 850
+  - await:
+      visible:
+        text:
+          equals: Sad
+  - tap:
+      text:
+        equals: Sad
+  - await:
+      text:
+        in:
+          id: contract-result
+        equals: drag:sad
+  - assert:
+      text:
+        in:
+          id: contract-error
+        equals: No dragParams error
